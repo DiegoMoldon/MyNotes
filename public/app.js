@@ -140,9 +140,9 @@ for (const ev of ['pause', 'ended']) document.addEventListener(ev, () => { playi
 
 let tt; const T = $('toast');
 function toast(msg, act, fn) {
-  const t = T; t.textContent = msg; (document.querySelector('dialog[open]') || document.body).append(t); // dentro del panel abierto, o quedaría debajo
+  const t = T; t.textContent = msg; ([...document.querySelectorAll('dialog[open]')].at(-1) || document.body).append(t); // dentro del panel abierto, o quedaría debajo
   if (act) { const b = document.createElement('button'); b.textContent = act; b.onclick = () => { t.className = ''; fn(); }; t.append(b); }
-  t.className = 'on'; t.style.bottom = $('cap').offsetHeight + 16 + 'px'; clearTimeout(tt); tt = setTimeout(() => t.className = '', act ? 7000 : 4500);
+  t.className = 'on'; const top = CAP.getBoundingClientRect(); t.style.bottom = (top.height && !set.open ? innerHeight - top.top + (ed.open ? 64 : 12) : 70) + 'px'; clearTimeout(tt); tt = setTimeout(() => t.className = '', act ? 7000 : 4500);
 }
 
 // ---------- Clasificación, siempre en el dispositivo ----------
@@ -176,7 +176,7 @@ const aiReady = () => PREVIEW || !!kv.groq;
 async function transform(id, instruction, fixed) {
   const it = byId(id); if (!it || running.has(id) || !it.text.trim()) return false;
   if (!aiReady()) { settings('ia'); return false; }
-  const sent = it.text; running.add(id); if (it._ai) await write({ ...it, _ai: null }); if (!ed.open) render();
+  const sent = it.text; running.add(id); capUi(); if (it._ai) await write({ ...it, _ai: null }); if (!ed.open) render();
   let code = null;
   try {
     if (!PREVIEW && !navigator.onLine) throw new AiError('offline');
@@ -184,35 +184,74 @@ async function transform(id, instruction, fixed) {
     const r = fromAi(PREVIEW ? await viaClaude(p) : await viaGroq(kv.groq, p)), now = byId(id);
     if (!now || now.dead || now.trash || now.text !== sent) { toast('La nota ha cambiado mientras la IA trabajaba. La dejo como la tienes.'); return false; }
     const patch = { text: r.text, raw: now.raw ?? sent, _ai: null };
-    if (kv.ai && !instruction && !now.folder) {
-      const f = folders().find(f => norm(f.name) === norm(r.folder)), w = r.kind === 'tarea' ? parseWhen(sent) : { due: null, time: null, rep: null };
+    if (kv.ai && !now.folder) {
+      const f = folders().find(f => norm(f.name) === norm(r.folder)), w = now.due ? { due: now.due, time: now.time, rep: now.rep } : r.kind === 'tarea' ? parseWhen(instruction ? plain(r.text) : sent) : { due: null, time: null, rep: null };
       const s = { kind: r.kind, folder: f?.id || null, folderName: f?.name || r.folder || null, ...w };
       if (fixed) { s.folder = fixed; s.folderName = folderName(fixed); }
-      if (s.folderName || s.kind !== now.kind || s.due) patch.sug = s;
+      if (s.folderName || s.kind !== now.kind || s.due !== (now.due || null)) patch.sug = s;
     }
     let done = await save(now, patch); if (kv.direct && done.sug) done = await applySug(done);
     toast(instruction ? 'Cambio hecho' : 'Nota organizada', 'Deshacer', async () => { const n = byId(id); if (n.text === r.text) { await save(n, { text: sent, sug: null }); refreshEd(id); render(); } });
-    return true;
+    refreshEd(id); return true;
   } catch (e) {
     code = e.code || 'fail'; if (!e.code) console.warn(e);
     const now = byId(id); if (now && !instruction) await write({ ...now, _ai: code });
     if (instruction || ed.open) toast(code === 'offline' && instruction ? 'Sin conexión no puedo usar la IA.' : AI_MSG[code]);
     return false;
-  } finally { running.delete(id); if (!ed.open) render(); }
+  } finally { running.delete(id); capUi(); if (!ed.open) render(); }
 }
 // Lo que se dictó sin conexión se organiza al recuperarla.
 async function resumeAi() { if (PREVIEW || !kv.groq || !navigator.onLine) return; for (const i of items().filter(i => i._ai === 'offline')) await transform(i.id); }
 
 // ---------- Captura ----------
-let atts = [];
-const draft = v => { try { v === undefined ? $('txt').value = localStorage.mnDraft || '' : localStorage.mnDraft = v; } catch {} };
+// La misma franja amarilla crea notas y añade a las ya creadas: se mueve dentro del editor.
+const CAP = $('cap'), ctxs = new Map(); let target = '', cx = { text: '', atts: [] }; ctxs.set('', cx);
+function useFor(id) {
+  if (id !== target) {
+    stopMic(); recorder?.stop(); cx.text = $('txt').value;
+    if (target && !recorder && !cx.text.trim() && !cx.atts.length) ctxs.delete(target);
+    target = id; if (!ctxs.has(id)) ctxs.set(id, { text: '', atts: [] }); cx = ctxs.get(id);
+    $('txt').value = cx.text; renderAtts();
+  }
+  capUi(); grow();
+}
+function capUi() {
+  const busy = target && running.has(target);
+  $('txt').placeholder = !target ? 'Escribe o dicta' : kv.smart ? 'Añade algo o pide un cambio' : 'Añade algo más';
+  $('txt').setAttribute('aria-label', target ? 'Añadir a esta nota' : 'Nueva nota');
+  $('save').textContent = busy ? 'Pensando…' : target ? 'Añadir' : 'Guardar'; $('save').disabled = !!busy;
+}
+const draft = v => { if (target) return; try { v === undefined ? $('txt').value = localStorage.mnDraft || '' : localStorage.mnDraft = v; } catch {} };
 function grow() { const t = $('txt'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }
-function renderAtts() { $('atts').innerHTML = atts.map((a, i) => `<button type="button" data-i="${i}" aria-label="Quitar adjunto">${a.type.startsWith('image/') ? `<img src="${a.url}" alt="">` : svg('wave')}</button>`).join(''); }
+function renderAtts() { $('atts').innerHTML = cx.atts.map((a, i) => `<button type="button" data-i="${i}" aria-label="Quitar adjunto">${a.type.startsWith('image/') ? `<img src="${a.url}" alt="">` : svg('wave')}</button>`).join(''); }
+async function takeFiles() {
+  const own = cx, mine = own.atts, files = []; own.atts = []; renderAtts();
+  try { for (const a of mine) { const id = uid(); await putFile(id, a.blob); files.push({ id, type: a.type }); } return files; }
+  catch { own.atts = mine; renderAtts(); toast('No hay espacio para guardar el adjunto.'); return null; }
+}
+// Añadir a una nota ya creada, con las mismas opciones que al crearla
+async function addTo(id) {
+  const own = cx, text = $('txt').value.trim(); if (running.has(id)) return;
+  if (!text && !own.atts.length) { if (kv.smart && byId(id).text.trim()) return void await transform(id, ''); return $('txt').focus(); }
+  const files = await takeFiles(); if (!files) return;
+  const put = t => { own.text = t; if (cx === own) { $('txt').value = t; grow(); } }; put('');
+  const had = byId(id); if (files.length) await save(had, { files: [...(had.files || []), ...files] });
+  let ok = true;
+  if (text && kv.smart && had.text.trim()) { ok = await transform(id, text); if (!ok && !own.text && !$('txt').value) put(text); }
+  else if (text) {
+    const old = byId(id).text, now = [old.trimEnd(), text].filter(Boolean).join('\n\n'); await save(had, { text: now, _ai: null });
+    if (kv.smart) ok = await transform(id, '');
+    else toast('Añadido', 'Deshacer', async () => { if (byId(id).text === now) await save(had, { text: old }); refreshEd(id); });
+  } else toast('Adjunto añadido');
+  const it = byId(id);
+  if (ok && kv.ai && it.text.trim() && !it.folder && !it.sug) { const t = it.text, s = await suggest(t, id), n = byId(id); if (n.due) Object.assign(s, { kind: 'tarea', due: n.due, time: n.time, rep: n.rep }); if (n.text === t && !n.folder && !n.sug && (s.folderName || s.kind !== n.kind || s.due !== (n.due || null))) { const w = await save(n, { sug: s }); if (kv.direct) await applySug(w); } }
+  refreshEd(id);
+}
 async function capture() {
-  const text = $('txt').value.trim(); if (!text && !atts.length) { $('txt').focus(); return; }
-  const files = [], mine = atts; atts = []; $('txt').value = ''; draft(''); grow(); renderAtts();
-  try { for (const a of mine) { const id = uid(); await putFile(id, a.blob); files.push({ id, type: a.type }); } }
-  catch { atts = mine; $('txt').value = text; draft(text); renderAtts(); return toast('No hay espacio para guardar el adjunto.'); }
+  if (target) return addTo(target);
+  const text = $('txt').value.trim(); if (!text && !cx.atts.length) { $('txt').focus(); return; }
+  const files = await takeFiles(); if (!files) return;
+  $('txt').value = ''; cx.text = ''; draft(''); grow();
   const inFolder = view.startsWith('f:') ? view.slice(2) : null;
   const kind = view === 'tareas' ? 'tarea' : view === 'ideas' ? 'idea' : 'nota';
   $('q').value = '';
@@ -235,18 +274,18 @@ $('cap').onsubmit = e => { e.preventDefault(); stopMic(); capture(); };
 $('txt').oninput = () => { grow(); draft($('txt').value); };
 $('txt').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('cap').requestSubmit(); } };
 $('txt').onpaste = e => { const f = [...e.clipboardData.files].filter(f => f.type.startsWith('image/')); if (f.length) { e.preventDefault(); addImages(f); } };
-$('atts').onclick = e => { const b = e.target.closest('[data-i]'); if (b) { atts.splice(+b.dataset.i, 1); renderAtts(); } };
+$('atts').onclick = e => { const b = e.target.closest('[data-i]'); if (b) { cx.atts.splice(+b.dataset.i, 1); renderAtts(); } };
 async function shrink(file) {
   const bm = await createImageBitmap(file, { imageOrientation: 'from-image' }), k = Math.min(1, 1800 / Math.max(bm.width, bm.height));
   const c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k);
   const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(bm, 0, 0, c.width, c.height); bm.close();
   return new Promise((ok, ko) => c.toBlob(b => b ? ok(b) : ko(), 'image/jpeg', .82));
 }
-async function addImages(fs) { for (const f of fs) try { const blob = await shrink(f); atts.push({ blob, type: blob.type, url: URL.createObjectURL(blob) }); } catch { toast('No puedo abrir esa imagen.'); } renderAtts(); }
+async function addImages(fs) { const own = cx; for (const f of fs) try { const blob = await shrink(f); own.atts.push({ blob, type: blob.type, url: URL.createObjectURL(blob) }); } catch { toast('No puedo abrir esa imagen.'); } renderAtts(); }
 $('pic').onclick = () => $('file').click();
 $('file').onchange = async e => { await addImages([...e.target.files]); e.target.value = ''; };
 $('ai').onchange = e => setKv('ai', e.target.checked);
-$('smart').onchange = e => { if (e.target.checked && !aiReady()) { e.target.checked = false; return settings('ia'); } setKv('smart', e.target.checked); if (e.target.checked) toast('La IA dará forma a lo que dictes o escribas.'); };
+$('smart').onchange = e => { if (e.target.checked && !aiReady()) { e.target.checked = false; return settings('ia'); } setKv('smart', e.target.checked); capUi(); if (e.target.checked) toast('La IA dará forma a lo que dictes o escribas.'); };
 
 // ---------- Dictado ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
@@ -296,11 +335,11 @@ async function record() {
   if (recorder) return recorder.stop();
   if (micOn) return;
   let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast(PREVIEW ? 'Aquí no hay acceso al micrófono. En la app instalada sí lo tendrás.' : 'No tengo permiso para usar el micrófono.'); }
-  const parts = [], r = recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 }), t0 = Date.now();
+  const own = cx, parts = [], r = recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 }), t0 = Date.now();
   const tick = () => { const s = Math.floor((Date.now() - t0) / 1000); live(`Grabando ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}. Pulsa otra vez para terminar.`); }; tick();
   const iv = setInterval(tick, 500);
   r.ondataavailable = e => e.data.size && parts.push(e.data);
-  r.onstop = () => { clearInterval(iv); stream.getTracks().forEach(t => t.stop()); recorder = null; $('rec').classList.remove('on'); live(''); const type = (r.mimeType || 'audio/webm').split(';')[0]; if (parts.length) atts.push({ blob: new Blob(parts, { type }), type, url: '' }); renderAtts(); if (kv.quick && parts.length) capture(); };
+  r.onstop = () => { clearInterval(iv); stream.getTracks().forEach(t => t.stop()); recorder = null; $('rec').classList.remove('on'); live(''); const type = (r.mimeType || 'audio/webm').split(';')[0]; if (parts.length) own.atts.push({ blob: new Blob(parts, { type }), type, url: '' }); renderAtts(); if (own !== cx) toast('La grabación queda pendiente de guardar donde la empezaste.'); else if (kv.quick && parts.length) capture(); };
   $('rec').classList.add('on'); r.start(1000);
 }
 $('rec').onclick = record;
@@ -364,9 +403,9 @@ function edit(id) {
   let B; const cal = () => ({ ...it, text: plain(it.text) });
   refreshEd = x => { if (ed.open && x === id) { it = byId(id); draw(); } };
   const draw = async () => {
+    const typing = document.activeElement === $('txt');
     ed.innerHTML = `<div class="top"><button class="ic" data-x aria-label="Cerrar">${svg('x')}</button><span class="sp"></span><button class="btn" data-say>${svg('say')}Leer</button><button class="ic" data-pin aria-label="Fijar arriba" aria-pressed="${!!it.pin}">${svg('pin')}</button><button class="ic" data-del aria-label="Borrar">${svg('bin')}</button></div>
     <div class="in"><div id="blk"></div>
-    ${it.trash ? '' : `<form id="aif"><input id="aiq" maxlength="500" autocomplete="off" aria-label="Qué quieres que haga la IA" placeholder="Ej.: añade huevos al Lidl"><button class="btn pri" ${running.has(id) ? 'disabled' : ''}>${svg('wand')}${running.has(id) ? 'Pensando…' : 'Con IA'}</button></form>`}
     ${it.raw && it.raw !== it.text ? `<details><summary>Ver el texto original</summary><p>${esc(it.raw)}</p><button class="btn" data-raw>Volver al original</button></details>` : ''}
     ${it.sug ? `<div class="sug"><span>${sugText(it.sug)}</span><button class="yes" data-yes>Aceptar</button><button data-no>No</button></div>` : ''}
     <div class="pics">${(it.files || []).map(f => `<div>${f.type.startsWith('image/') ? `<img data-file="${esc(f.id)}" alt="Foto adjunta">` : `<audio controls data-file="${esc(f.id)}"></audio>`}<button class="ic" data-rm="${esc(f.id)}" aria-label="Quitar adjunto">${svg('x')}</button></div>`).join('')}</div>
@@ -375,13 +414,9 @@ function edit(id) {
     ${it.kind === 'tarea' ? `<div class="fld"><label>Día<input type="date" id="edd" value="${esc(it.due || '')}"></label><label>Hora<input type="time" id="edt" value="${esc(it.time || '')}"></label><label>Repetir<select id="edr">${[['', 'No'], ['d', 'Cada día'], ['w', 'Cada semana'], ['m', 'Cada mes']].map(([v, n]) => `<option value="${v}" ${v === (it.rep || '') ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>` : ''}
     <div class="acts">${it.kind === 'tarea' && it.due ? `<a class="btn" id="gcal" target="_blank" rel="noopener noreferrer" href="${esc(googleUrl(cal()))}">Añadir a Google Calendar</a><button class="btn" data-ics>Otro calendario</button>` : ''}${it.sug ? '' : '<button class="btn" data-sug>Clasificar por mí</button>'}${it.trash ? '<button class="btn pri" data-back>Restaurar</button>' : ''}</div></div>
     <div id="tools">${[['h', 'Título'], ['ul', 'Lista'], ['ol', 'Lista numerada'], ['check', 'Casillas'], ['table', 'Tabla']].map(([k, n]) => `<button type="button" class="ic" data-to="${k}" aria-label="${n}" title="${n}">${svg(k === 'check' ? 'tarea' : k)}</button>`).join('')}<button type="button" class="btn" data-off hidden>Desmarcar</button><button type="button" class="ic" data-undo aria-label="Deshacer" title="Deshacer">${svg('undo')}</button></div>`;
+    if (it.trash) document.body.append(CAP); else ed.append(CAP); useFor(it.trash ? '' : id); if (typing) $('txt').focus();
     hydrate(ed); if (T.className) ed.append(T);
     B = mount($('blk'), $('tools'), it.text, t => { it = { ...it, text: t }; upd({ text: t, _ai: null }); const g = $('gcal'); if (g) g.href = googleUrl(cal()); }, svg);
-    if ($('aif')) $('aif').onsubmit = async e => {
-      e.preventDefault(); const b = e.submitter || $('aif').lastElementChild, q = $('aiq').value.trim(); if (!it.text.trim()) return toast('Escribe algo primero.');
-      b.disabled = true; b.innerHTML = svg('wand') + 'Pensando…'; const ok = await transform(id, q);
-      if (!ed.open) return; if (ok) refreshEd(id); else if ($('aif')) { b.disabled = false; b.innerHTML = svg('wand') + 'Con IA'; }
-    };
     $('ef').onchange = async e => { if (e.target.value === '+') { $('enl').hidden = false; $('en').focus(); } else { $('enl').hidden = true; await upd({ folder: e.target.value || null }); } };
     $('en').onchange = async e => { const id = await ensureFolder(e.target.value); if (id) { await upd({ folder: id }); draw(); } };
     if ($('edd')) { $('edd').onchange = async e => { await upd({ due: e.target.value || null, ...(e.target.value ? {} : { time: null, rep: null }), nag: null }); draw(); }; $('edt').onchange = async e => { await upd({ time: e.target.value || null, due: it.due || (e.target.value ? today() : null), nag: null }); draw(); }; $('edr').onchange = async e => { await upd({ rep: e.target.value || null, due: it.due || (e.target.value ? today() : null) }); draw(); }; }
@@ -400,7 +435,7 @@ function edit(id) {
   };
   ed.showModal(); draw(); ed.focus();
 }
-ed.onclose = () => { document.body.append(T); window.speechSynthesis?.cancel(); render(); };
+ed.onclose = () => { if (ed.open) return; document.body.append(T, CAP); const left = $('txt').value.trim() || cx.atts.length; useFor(''); if (left) toast('Has dejado algo sin añadir. Sigue ahí al volver a abrir la nota.'); window.speechSynthesis?.cancel(); render(); };
 
 async function download(filename, blob) {
   if (PREVIEW) { const d = await window.claude?.use?.('downloads'); if (!d) return toast('Aquí no se pueden descargar archivos.'); try { await d.save({ filename, data: blob }); } catch { toast('Descarga cancelada.'); } return; }
@@ -423,7 +458,7 @@ function folderDialog(f) {
   };
   set.showModal(); $('fn').focus();
 }
-set.onclose = () => { document.body.append(T); render(); };
+set.onclose = () => { (ed.open ? ed : document.body).append(T); capUi(); render(); };
 async function settings(go) {
   const loc = SR ? await local() : 'unavailable'; await checkNano();
   const sw = (k, t) => `<label class="sw">${t}<input type="checkbox" data-kv="${k}" ${kv[k] ? 'checked' : ''}><i></i></label>`;

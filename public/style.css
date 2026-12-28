@@ -95,7 +95,7 @@ section h3{font-size:18px;margin:6px 0}section p{margin:0 0 10px;color:var(--dim
 @media(min-width:900px){
  body{grid-template-columns:264px minmax(0,1fr)}
  #side{position:static;transform:none;visibility:visible;grid-area:1/1/3/2;width:auto;z-index:0}#shade,#menu{display:none!important}
- main{grid-area:1/2;padding-inline:40px}#cap{grid-area:2/2;padding:14px 40px}#txt,.bar,#live,#atts{max-width:820px}header{padding-top:18px}
+ main{grid-area:1/2;padding-inline:40px}body>#cap{grid-area:2/2;padding:14px 40px}#txt,.bar,#live,#atts{max-width:820px}header{padding-top:18px}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 [data-pin][aria-pressed=true]{color:var(--pen)}.in.flat{padding:0;overflow:visible}
@@ -116,6 +116,9 @@ article strong{display:block;font-weight:700;overflow-wrap:anywhere}article p:em
 .tw td>div,.tw th>div{display:flex;align-items:flex-start}.tw .tick{width:34px;height:34px;min-height:34px;margin-left:-6px;color:var(--dim)}#blk .tw textarea{font-size:16px;flex:1}
 .tb{display:none;flex-wrap:wrap;gap:6px}.tw:focus-within+.tb,.tb:focus-within,.tb:active{display:flex}.tb .btn{font-size:15px;padding:0 12px;font-weight:500}
 #tools{display:flex;align-items:center;gap:2px;border-top:1px solid var(--line);padding:4px 8px max(4px,env(safe-area-inset-bottom))}#tools [aria-pressed=true]{background:var(--ink);color:var(--bg)}#tools [data-undo]{margin-left:auto}#tools [data-undo]:disabled{opacity:.35}#tools .btn{font-size:15px;padding:0 10px;margin-left:4px}
-#aif{display:flex;gap:8px;background:var(--pad);color:var(--pi);margin-inline:-16px;padding:10px 16px}#aiq{flex:1;height:46px;border:0;border-bottom:2px solid var(--pi);background:none;font-size:16px;outline-offset:0}#aiq::placeholder{color:#16171ac0;text-overflow:ellipsis}#aif .btn{background:var(--pi);color:#fff}
 details summary{cursor:pointer;min-height:44px;display:flex;align-items:center;color:var(--dim)}details p{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 10px}
 section ol{margin:0;padding-left:22px;font-size:16px}section li a{display:inline-block;padding:4px 0}
+dialog #txt{font-size:18px;max-height:24vh}dialog .go{padding:0 18px}.go:disabled{opacity:.6}
+/* con el teclado abierto solo se ve la barra que se está usando */
+@media(max-height:560px){dialog:has(#blk:focus-within) #cap,dialog:has(#cap:focus-within) #tools{display:none}}
+dialog .br{flex-basis:100%}

@@ -41,7 +41,7 @@ Ejemplo. Nota: "pros y contras entre alquilar y comprar, alquilar es flexible pe
 
 export function buildPrompt({ text, instruction, folders, today }) {
   const user = `Fecha de hoy: ${today}\nCarpetas existentes: ${JSON.stringify(folders)}\n`
-    + (instruction ? `La nota ya existe. Haz solo este cambio y devuelve la nota completa, sin perder nada de lo demás y conservando lo que ya esté marcado: ${JSON.stringify(instruction)}\n` : '')
+    + (instruction ? `La nota ya existe. La persona ha dicho sobre ella: ${JSON.stringify(instruction)}\nSi es una petición ("quita el pan", "pásalo a tabla"), haz ese cambio. Si es información nueva, intégrala donde corresponda, con la misma forma que ya tiene la nota: un producto va a su lista, un pro a su celda. No copies la petición en la nota. Devuelve la nota completa, sin perder nada de lo demás y conservando lo que ya esté marcado.\n` : '')
     + `Nota:\n<nota>\n${text}\n</nota>`;
   return { system: RULES, user };
 }
