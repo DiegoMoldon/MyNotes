@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>MyNotes</title>
+<meta name="claude:search" content="App de notas personal en español: escribe, dicta o adjunta notas, ideas y tareas, ordénalas en carpetas y deja que la app proponga carpeta y fecha. Lista blanca con una franja amarilla de captura abajo. También: bloc de notas, lista de tareas, libreta de voz, notes app.">
+<meta name="viewport" content="width=device-width,initial-scale=1,interactive-widget=resizes-content">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' https://api.github.com; img-src 'self' blob: data:; media-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="theme-color" content="#ffd43b">
+<meta name="referrer" content="no-referrer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<nav id="side" aria-label="Carpetas"></nav>
+<div id="shade"></div>
+<main>
+  <header>
+    <button id="menu" class="ic" aria-label="Abrir carpetas"></button>
+    <h1 id="title">Todas</h1>
+    <label id="find"><span class="ic"></span><input id="q" type="search" placeholder="Buscar" aria-label="Buscar en las notas" autocomplete="off"></label>
+  </header>
+  <div id="list"></div>
+</main>
+<form id="cap">
+  <div id="atts"></div>
+  <textarea id="txt" rows="1" placeholder="Escribe o dicta" aria-label="Nueva nota"></textarea>
+  <p id="live" role="status" hidden></p>
+  <div class="bar">
+    <button type="button" id="mic" class="mic"></button>
+    <button type="button" id="lang" aria-label="Idioma del dictado"></button>
+    <button type="button" id="rec" class="ic" aria-label="Grabar nota de voz"></button>
+    <button type="button" id="pic" class="ic" aria-label="Añadir foto"></button>
+    <input type="file" id="file" accept="image/*" multiple hidden>
+    <label id="auto"><input type="checkbox" id="ai"><i></i><span>Clasificar</span></label>
+    <button id="save" class="go">Guardar</button>
+  </div>
+</form>
+<dialog id="ed" aria-label="Editar nota"></dialog>
+<dialog id="set" aria-label="Ajustes"></dialog>
+<div id="toast" role="status"></div>
+<script type="module" src="app.js"></script>
+</body>
+</html>

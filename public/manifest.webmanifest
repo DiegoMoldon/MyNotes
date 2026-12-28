@@ -1,0 +1,15 @@
+{
+  "name": "MyNotes", "short_name": "MyNotes", "description": "Notas, ideas y tareas, con dictado y sin conexión.",
+  "lang": "es", "id": "./", "start_url": "./", "scope": "./", "display": "standalone",
+  "background_color": "#ffd43b", "theme_color": "#ffd43b",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Dictar una nota", "url": "./?a=dictar", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "Ver mis tareas", "url": "./?v=tareas", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ],
+  "share_target": { "action": "./", "method": "GET", "params": { "title": "title", "text": "text", "url": "url" } }
+}
