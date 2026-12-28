@@ -1,1 +1,1 @@
-{"name":"mynotes","private":true,"type":"module","scripts":{"test":"node --test tests/core.test.js tests/sync.test.js"}}
+{"name":"mynotes","private":true,"type":"module","scripts":{"test":"node --test tests/core.test.js tests/sync.test.js tests/rich.test.js"}}
