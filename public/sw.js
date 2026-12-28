@@ -1,5 +1,5 @@
-const V = 'mynotes-4';
-const FILES = ['./', 'index.html', 'style.css', 'app.js', 'core.js', 'sync.js', 'rich.js', 'blocks.js', 'prosemirror.js', 'ai.js', 'font.woff2', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+const V = 'mynotes-5';
+const FILES = ['./', 'index.html', 'style.css', 'app.js', 'core.js', 'sync.js', 'rich.js', 'blocks.js', 'prosemirror.js', 'ai.js', 'transcribe.js', 'font.woff2', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('mynotes-') && k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {

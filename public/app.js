@@ -2,6 +2,7 @@ import { norm, iso, parseIso, parseWhen, classify, nextDue, langOf, googleUrl, i
 import { plain, summary } from './rich.js';
 import { mount } from './blocks.js';
 import { buildPrompt, fromAi, viaGroq, viaClaude, checkKey, AiError, AI_MSG } from './ai.js';
+import { transcribe, checkGemini, VoiceError, VOICE_MSG } from './transcribe.js';
 import { connect, syncOnce, b64, unb64 } from './sync.js';
 
 const $ = id => document.getElementById(id);
@@ -209,7 +210,7 @@ const CAP = $('cap'), ctxs = new Map(); let target = '', cx = { text: '', atts: 
 function useFor(id) {
   if (id !== target) {
     stopMic(); recorder?.stop(); cx.text = $('txt').value;
-    if (target && !recorder && !cx.text.trim() && !cx.atts.length) ctxs.delete(target);
+    if (target && !recorder && !gem && !cx.text.trim() && !cx.atts.length) ctxs.delete(target);
     target = id; if (!ctxs.has(id)) ctxs.set(id, { text: '', atts: [] }); cx = ctxs.get(id);
     $('txt').value = cx.text; renderAtts();
   }
@@ -272,7 +273,7 @@ async function capture(voice) {
     } else { await save(now, { sug: s }); render(); }
   } else toast('Guardada');
 }
-$('cap').onsubmit = e => { e.preventDefault(); stopMic(); capture(); };
+$('cap').onsubmit = e => { e.preventDefault(); if (gem) { gem.save = true; if (recorder) recorder.stop(); return; } stopMic(); capture(); };
 $('txt').oninput = () => { grow(); draft($('txt').value); };
 $('txt').onkeydown = e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); $('cap').requestSubmit(); } };
 $('txt').onpaste = e => { const f = [...e.clipboardData.files].filter(f => f.type.startsWith('image/')); if (f.length) { e.preventDefault(); addImages(f); } };
@@ -294,11 +295,16 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let sr = null, micOn = false, heard = false, before = '';
 const live = t => { $('live').hidden = !t; $('live').textContent = t || ''; };
 const local = async () => { try { return await SR.available({ langs: [kv.lang], processLocally: true }); } catch { return 'unavailable'; } };
-function micUi() { $('mic').className = micOn ? 'mic on' : 'mic'; $('mic').innerHTML = micOn ? svg('stop') + 'Parar' : svg('mic') + 'Dictar'; $('lang').textContent = kv.lang === 'es-ES' ? 'ES' : 'EN'; $('lang').title = 'Idioma del dictado'; ed.classList.toggle('hear', micOn); }
+function micUi() { const on = micOn || (gem && recorder), busy = gem && !recorder; $('mic').disabled = !!busy; $('mic').className = on ? 'mic on' : 'mic'; $('mic').innerHTML = busy ? svg('mic') + 'Espera…' : on ? svg('stop') + 'Parar' : svg('mic') + 'Dictar'; $('lang').textContent = kv.lang === 'es-ES' ? 'ES' : 'EN'; $('lang').title = 'Idioma del dictado'; ed.classList.toggle('hear', !!(on || busy)); }
 function stopMic() { micOn = false; try { sr?.abort(); } catch {} sr = null; micUi(); live(''); }
 async function dictate() {
   if (micOn) { micOn = false; try { sr?.stop(); } catch {} return; }
+  if (gem) { recorder?.stop(); return; }
   if (recorder) return;
+  if (kv.gemini && !PREVIEW && !kv.privateMic && !(kv.gemBlock > Date.now())) {
+    if (navigator.onLine) return record(true);
+    toast('Sin conexión no puedo transcribir. Grabo la voz: luego podrás pulsar Transcribir dentro de la nota.'); return record();
+  }
   if (!SR) return toast('Este navegador no permite dictar. Usa el micrófono del teclado o graba una nota de voz.');
   const loc = await local(), onDevice = loc === 'available';
   if (kv.privateMic && !onDevice) { toast('El dictado privado no está disponible aquí. Grabo la voz en su lugar.'); return record(); }
@@ -330,21 +336,70 @@ function listen(onDevice) {
   try { r.start(); } catch { stopMic(); toast('No he podido empezar a dictar.'); }
 }
 $('mic').onclick = dictate; CAP.addEventListener('pointerdown', e => { if (e.target.closest('#mic,#lang')) e.preventDefault(); }); // no quitar el cursor de la nota
-$('lang').onclick = () => { if (micOn) return; setKv('lang', kv.lang === 'es-ES' ? 'en-US' : 'es-ES'); micUi(); toast(kv.lang === 'es-ES' ? 'Dictado en español' : 'Dictation in English'); };
+$('lang').onclick = () => { if (micOn || gem) return; setKv('lang', kv.lang === 'es-ES' ? 'en-US' : 'es-ES'); micUi(); toast(kv.lang === 'es-ES' ? 'Dictado en español' : 'Dictation in English'); };
 
-let recorder = null;
-async function record() {
+// Graba. Con dict = true, al parar se transcribe con Gemini; si algo falla, el audio se queda en la nota.
+let recorder = null, gem = null;
+async function record(dict) {
   if (recorder) return recorder.stop();
-  if (micOn) return;
-  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch { return toast(PREVIEW ? 'Aquí no hay acceso al micrófono. En la app instalada sí lo tendrás.' : 'No tengo permiso para usar el micrófono.'); }
-  const own = cx, parts = [], r = recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 }), t0 = Date.now();
-  const tick = () => { const s = Math.floor((Date.now() - t0) / 1000); live(`Grabando ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}. Pulsa otra vez para terminar.`); }; tick();
+  if (micOn || gem) return;
+  if (dict) { gem = { save: false }; speechSynthesis?.cancel(); }
+  let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }); } catch { gem = null; micUi(); return toast(PREVIEW ? 'Aquí no hay acceso al micrófono. En la app instalada sí lo tendrás.' : 'No tengo permiso para usar el micrófono.'); }
+  const own = cx, parts = [], r = recorder = new MediaRecorder(stream, { audioBitsPerSecond: 32000 }), t0 = Date.now(), type = (r.mimeType || 'audio/webm').split(';')[0];
+  let free, awake, saved = Date.now(), over = false; navigator.locks?.request('mynotes-rec', () => new Promise(ok => { free = ok; if (over) ok(); }));
+  navigator.wakeLock?.request('screen').then(l => { awake = l; if (over) l.release(); }, () => {}); // que la pantalla no se apague a medias
+  const tick = () => { const s = Math.floor((Date.now() - t0) / 1000); live(`${dict ? 'Te escucho' : 'Grabando'} ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}. ${dict ? 'Haz las pausas que quieras y pulsa Parar al acabar.' : 'Pulsa otra vez para terminar.'}`); }; tick();
   const iv = setInterval(tick, 500);
-  r.ondataavailable = e => e.data.size && parts.push(e.data);
-  r.onstop = () => { clearInterval(iv); stream.getTracks().forEach(t => t.stop()); recorder = null; $('rec').classList.remove('on'); live(''); const type = (r.mimeType || 'audio/webm').split(';')[0]; if (parts.length) own.atts.push({ blob: new Blob(parts, { type }), type, url: '' }); renderAtts(); if (own !== cx) toast('La grabación queda pendiente de guardar donde la empezaste.'); else if (kv.quick && parts.length) capture(); };
-  $('rec').classList.add('on'); r.start(1000);
+  r.ondataavailable = e => {
+    if (e.data.size) parts.push(e.data);
+    if (!over && Date.now() - saved > 5000) { saved = Date.now(); putFile('dictado', new Blob(parts, { type })).catch(() => {}); } // por si el móvil cierra la app
+  };
+  r.onstop = async () => {
+    clearInterval(iv); stream.getTracks().forEach(t => t.stop()); recorder = null; over = true; $('rec').classList.remove('on'); awake?.release();
+    const blob = new Blob(parts, { type });
+    try { if (blob.size) { if (idb) await putFile('dictado', blob).catch(() => {}); await (dict ? finishDictation(own, blob) : keepAudio(own, blob)); } }
+    finally { if (dict) gem = null; micUi(); live(''); await dropFile('dictado'); free?.(); }
+  };
+  if (!dict) $('rec').classList.add('on'); r.start(1000); micUi();
 }
-$('rec').onclick = record;
+const noteOf = own => [...ctxs].find(([, c]) => c === own)?.[0];
+async function keepAudio(own, blob, why) {
+  own.atts.push({ blob, type: blob.type, url: '' }); renderAtts(); live('');
+  if (own !== cx) return toast((why ? why + ' ' : '') + 'La grabación te espera donde la empezaste.');
+  if (kv.quick || why) await capture();
+  if (why) toast(why + ' He guardado el audio en la nota: ábrela y pulsa Transcribir.');
+}
+const voiceOpt = () => ({ langs: kv.lang === 'es-ES' ? ['es-ES', 'en-US'] : ['en-US', 'es-ES'], vocab: (kv.vocab || '').split(/[\n,;]+/).map(x => x.trim()).filter(Boolean).slice(0, 100) });
+async function finishDictation(own, blob) {
+  micUi(); live('Transcribiendo…'); let out;
+  try { out = await transcribe(kv.gemini, blob, voiceOpt()); }
+  catch (e) {
+    const c = e.code || 'fail'; if (!e.code) console.warn(e); gem = null; micUi();
+    if (['rate', 'auth'].includes(c)) setKv('gemBlock', Date.now() + (c === 'rate' ? 36e5 : 6e5)); // mientras tanto dicta Chrome
+    if (c === 'empty' && blob.size < 40000) return toast(VOICE_MSG.empty);
+    return keepAudio(own, blob, VOICE_MSG[c] || VOICE_MSG.fail);
+  }
+  const force = gem?.save, id = noteOf(own); gem = null; micUi(); live('');
+  if (!out.whole) own.atts.push({ blob, type: blob.type, url: '' });
+  if (own === cx) {
+    $('txt').value = [$('txt').value.trim(), id ? out.text : out.text[0].toUpperCase() + out.text.slice(1)].filter(Boolean).join(' '); grow(); draft($('txt').value); renderAtts();
+    if (kv.quick || force) await capture(true);
+  } else if (id && byId(id) && !byId(id).trash) { // la nota se cerró mientras se transcribía
+    const n = byId(id), files = []; for (const a of own.atts.splice(0)) { const f = uid(); await putFile(f, a.blob); files.push({ id: f, type: a.type }); }
+    await save(byId(id), { text: n.text.trimEnd() + (n.text.trim() ? ' ' : '') + out.text, files: [...(n.files || []), ...files] }); render(); toast('Lo dictado ya está en la nota que has cerrado.');
+  } else { own.text = [own.text.trim(), out.text].filter(Boolean).join(' '); if (!id) try { localStorage.mnDraft = own.text; } catch {} toast('Lo dictado te espera en la franja amarilla de la lista.'); }
+  if (!out.whole) toast('La transcripción ha quedado incompleta. He guardado también el audio.');
+}
+// Una grabación que se quedó a medias porque se cerró la app
+async function rescue() {
+  const go = async lock => {
+    if (!lock) return; const blob = await getFile('dictado'); if (!blob) return;
+    const f = uid(); await putFile(f, blob); await save({ id: uid(), t: 'item', kind: 'nota', text: '', folder: null, due: null, time: null, rep: null, done: null, pin: false, files: [{ id: f, type: blob.type }], sug: null, created: Date.now() });
+    await dropFile('dictado'); render(); toast('He recuperado una grabación que se quedó a medias.');
+  };
+  try { navigator.locks ? await navigator.locks.request('mynotes-rec', { ifAvailable: true }, go) : await go(true); } catch (e) { console.warn(e); }
+}
+$('rec').onclick = () => record();
 
 // ---------- Lectura en voz alta ----------
 function speak(text, btn) {
@@ -410,7 +465,7 @@ function edit(id) {
     <div class="in"><div id="blk"></div>
     ${it.raw && it.raw !== it.text ? `<details><summary>Ver el texto original</summary><p>${esc(it.raw)}</p><button class="btn" data-raw>Volver al original</button></details>` : ''}
     ${it.sug ? `<div class="sug"><span>${sugText(it.sug)}</span><button class="yes" data-yes>Aceptar</button><button data-no>No</button></div>` : ''}
-    <div class="pics">${(it.files || []).map(f => `<div>${f.type.startsWith('image/') ? `<img data-file="${esc(f.id)}" alt="Foto adjunta">` : `<audio controls data-file="${esc(f.id)}"></audio>`}<button class="ic" data-rm="${esc(f.id)}" aria-label="Quitar adjunto">${svg('x')}</button></div>`).join('')}</div>
+    <div class="pics">${(it.files || []).map(f => `<div>${f.type.startsWith('image/') ? `<img data-file="${esc(f.id)}" alt="Foto adjunta">` : `<audio controls data-file="${esc(f.id)}"></audio>${PREVIEW || it.trash ? '' : `<button class="btn" data-tr="${esc(f.id)}">Transcribir</button>`}`}<button class="ic" data-rm="${esc(f.id)}" aria-label="Quitar adjunto">${svg('x')}</button></div>`).join('')}</div>
     <div class="seg">${[['nota', 'Nota'], ['idea', 'Idea'], ['tarea', 'Tarea']].map(([k, n]) => `<button data-k="${k}" aria-pressed="${it.kind === k}">${n}</button>`).join('')}</div>
     <div class="fld"><label>Carpeta<select id="ef"><option value="">Sin carpeta</option>${folders().map(f => `<option value="${esc(f.id)}" ${f.id === it.folder ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}<option value="+">Nueva carpeta…</option></select></label><label id="enl" hidden>Nombre de la carpeta<input id="en" maxlength="60"></label></div>
     ${it.kind === 'tarea' ? `<div class="fld"><label>Día<input type="date" id="edd" value="${esc(it.due || '')}"></label><label>Hora<input type="time" id="edt" value="${esc(it.time || '')}"></label><label>Repetir<select id="edr">${[['', 'No'], ['d', 'Cada día'], ['w', 'Cada semana'], ['m', 'Cada mes']].map(([v, n]) => `<option value="${v}" ${v === (it.rep || '') ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>` : ''}
@@ -428,6 +483,16 @@ function edit(id) {
   ed.onclick = async e => {
     if (e.target === ed) return ed.close();
     const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
+    if (D.tr) {
+      if (!kv.gemini) return settings('voz'); if (!navigator.onLine) return toast(VOICE_MSG.offline);
+      b.disabled = true; b.textContent = 'Transcribiendo…';
+      try {
+        const blob = await getFile(D.tr); if (!blob) throw new VoiceError('fail'); const out = await transcribe(kv.gemini, blob, voiceOpt()); setKv('gemBlock', 0);
+        if (editor && target === id) editor.insert(out.text, true); else { const n = byId(id); await save(n, { text: n.text.trimEnd() + (n.text.trim() ? ' ' : '') + out.text }); render(); }
+        toast(out.whole ? 'Transcrito. El audio sigue en la nota por si quieres comprobarlo.' : 'La transcripción ha quedado incompleta.');
+      } catch (e) { if (!e.code) console.warn(e); toast(VOICE_MSG[e.code] || VOICE_MSG.fail); }
+      b.disabled = false; b.textContent = 'Transcribir'; return;
+    }
     if ('mic' in D) return dictate(); if ('off' in D) editor.uncheck(); if ('x' in D) ed.close(); if ('say' in D) speak(plain(it.text), b); if ('pin' in D) { await upd({ pin: !it.pin }); draw(); }
     if ('del' in D) { if (it.trash) return sure(b, async () => { await kill(it); ed.close(); }, '¿Borrar?'); ed.close(); trash(it); }
     if (D.k) { await upd({ kind: D.k, ...(D.k === 'tarea' ? {} : { due: null, time: null, rep: null, done: null }) }); draw(); }
@@ -474,8 +539,12 @@ async function settings(go) {
   <section id="sia"><h3>IA que transforma tus notas</h3>${PREVIEW ? '<p>En esta vista previa responde Claude con tu cuenta. En la app instalada se usa Groq, que es gratis.</p>' : kv.groq ? '<p>Conectada a Groq. Solo se le envía la nota cuando activas «Con IA» o pides un cambio, junto con los nombres de tus carpetas.</p><div class="acts"><button class="btn" id="goff">Quitar la clave</button></div>' : `<p>Usa Groq, gratis y sin tarjeta. Solo recibe las notas que tú le mandes, con los nombres de tus carpetas.</p>
   <ol><li><a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Crea una clave en Groq</a> y cópiala.</li><li>Activa <a href="https://console.groq.com/settings/data-controls" target="_blank" rel="noopener noreferrer">Zero Data Retention</a> para que no guarde nada.</li><li>Pega la clave aquí.</li></ol>
   <form id="gf" class="in flat"><label class="lab">Clave de Groq<input id="gk" type="password" required autocomplete="off" placeholder="gsk_…"></label><button class="btn pri">Conectar la IA</button><p class="err" id="ge"></p></form>`}</section>
-  <section><h3>Voz</h3>${sw('quick', 'Guardar al terminar de dictar')}${sw('privateMic', 'Dictar solo si la voz no sale del dispositivo')}
-  <p>${loc === 'available' ? 'Aquí la transcripción se hace en el propio dispositivo.' : 'En este navegador, la voz se envía al servicio de su fabricante para transcribirla (en Chrome, Google). Para algo confidencial, usa el micrófono del teclado con el idioma descargado, o graba una nota de voz.'}</p>${['downloadable', 'downloading'].includes(loc) ? '<button class="btn" id="getv">Descargar dictado privado</button>' : ''}</section>
+  <section id="svoz"><h3>Voz</h3>${PREVIEW ? '' : kv.gemini ? `<p>Dictas con Gemini Transcribe. Si se agota el cupo gratuito, durante una hora dicta Chrome.</p>
+  <label class="lab">Palabras que debe reconocer, separadas por comas<textarea id="voc" rows="2" placeholder="Nombres, marcas, términos de tu trabajo">${esc(kv.vocab || '')}</textarea></label><div class="acts"><button class="btn" id="voff">Quitar la clave de Gemini</button></div>` : `<p>Gemini Transcribe reconoce mejor los dictados largos y no se corta en las pausas. Es gratis con una clave tuya. En el plan gratuito Google puede usar el audio para mejorar sus productos, así que no dictes nada confidencial.</p>
+  <ol><li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Crea una clave en Google AI Studio</a> y cópiala.</li><li>Pégala aquí.</li></ol>
+  <form id="vf" class="in flat"><label class="lab">Clave de Gemini<input id="vk" type="password" required autocomplete="off"></label><button class="btn pri">Conectar Gemini</button><p class="err" id="ve"></p></form>`}
+  ${sw('quick', 'Guardar al terminar de dictar')}${sw('privateMic', 'Dictar solo si la voz no sale del dispositivo')}
+  <p>${kv.gemini && !PREVIEW ? 'Para algo confidencial, usa el micrófono del teclado con el idioma descargado, o graba una nota de voz.' : loc === 'available' ? 'Aquí la transcripción se hace en el propio dispositivo.' : 'En este navegador, la voz se envía al servicio de su fabricante para transcribirla (en Chrome, Google). Para algo confidencial, usa el micrófono del teclado con el idioma descargado, o graba una nota de voz.'}</p>${['downloadable', 'downloading'].includes(loc) ? '<button class="btn" id="getv">Descargar dictado privado</button>' : ''}</section>
   <section><h3>Avisos</h3>${'Notification' in window && !PREVIEW ? sw('notify', 'Avisarme de las tareas con hora') : ''}<p>Los avisos solo saltan con la app abierta. Para que suene siempre, añade la tarea a tu calendario desde la propia tarea.</p></section>
   <section><h3>Sincronizar</h3>${PREVIEW ? '<p>Disponible en la app instalada.</p>' : S ? `<p>Conectado a ${esc(S.repo)}. ${esc(syncMsg)}</p><div class="acts"><button class="btn pri" id="snow">Sincronizar ahora</button><button class="btn" id="soff">Desconectar</button></div>` : `<p>Tus notas se cifran aquí antes de subir a tu repositorio privado de GitHub. Si olvidas la contraseña, nadie puede recuperarlas.</p>
   <form id="sf" class="in flat"><label class="lab">Repositorio privado<input id="sr" placeholder="usuario/mynotes-datos" required pattern="[\\w.\\-]+/[\\w.\\-]+" autocapitalize="none"></label><label class="lab">Token de GitHub<input id="stk" type="password" required autocomplete="off"></label><label class="lab">Contraseña de cifrado, la misma en todos tus dispositivos<input id="sp" type="password" minlength="10" required autocomplete="new-password"></label><button class="btn pri">Conectar</button><p class="err" id="se"></p></form>`}</section>
@@ -491,6 +560,9 @@ async function settings(go) {
   if ($('snow')) $('snow').onclick = async () => { set.close(); await sync(); toast(syncMsg); };
   if ($('soff')) $('soff').onclick = e => sure(e.target, async () => { await setKv('sync', null); for (const r of [...mem.values()]) await write({ ...r, _sha: undefined, _dirty: true }); set.close(); }, 'Pulsa otra vez para desconectar');
   if ($('gf')) $('gf').onsubmit = async e => { e.preventDefault(); const b = e.submitter, k = $('gk').value.trim(); b.disabled = true; $('ge').textContent = ''; try { await checkKey(k); await setKv('groq', k); await setKv('smart', true); $('smart').checked = true; set.close(); toast('IA conectada. «Con IA» está activado.'); resumeAi(); } catch (x) { $('ge').textContent = x.code === 'auth' ? 'Groq no acepta esa clave.' : 'No he podido conectar con Groq.'; b.disabled = false; } };
+  if ($('vf')) $('vf').onsubmit = async e => { e.preventDefault(); const b = e.submitter, k = $('vk').value.trim(); b.disabled = true; $('ve').textContent = ''; try { await checkGemini(k); await setKv('gemini', k); setKv('gemBlock', 0); set.close(); toast('Gemini conectado. Ya puedes dictar con él.'); } catch (x) { $('ve').textContent = x.code === 'auth' ? 'Google no acepta esa clave.' : 'No he podido conectar con Gemini.'; b.disabled = false; } };
+  if ($('voc')) $('voc').onchange = e => setKv('vocab', e.target.value);
+  if ($('voff')) $('voff').onclick = async () => { await setKv('gemini', null); set.close(); toast('Clave borrada de este dispositivo.'); };
   if ($('goff')) $('goff').onclick = async () => { await setKv('groq', null); await setKv('smart', false); $('smart').checked = false; set.close(); toast('Clave borrada de este dispositivo.'); };
   $('exp').onclick = async () => {
     const out = { app: 'mynotes', v: 1, recs: recs().map(r => Object.fromEntries(Object.entries(r).filter(([k]) => k[0] !== '_'))), files: {} };
@@ -500,7 +572,7 @@ async function settings(go) {
   $('imp').onclick = () => $('impf').click();
   $('impf').onchange = async e => { let n = 0, bad = 0; for (const f of e.target.files) try { n += await importFile(f); } catch { bad++; } set.close(); toast(`${n} notas importadas${bad ? `. ${bad} archivos no se han podido leer` : ''}`); };
   if (!set.open) set.showModal();
-  if (go) $('sia').scrollIntoView();
+  if (go) $('s' + go).scrollIntoView();
 }
 async function importFile(f) {
   const text = await f.text();
@@ -562,6 +634,6 @@ if (VIEWS[q.get('v')]) view = q.get('v');
 const shared = [q.get('title'), q.get('text'), q.get('url')].filter(Boolean); // compartido desde otra app
 if (shared.length) { $('txt').value = [$('txt').value, ...new Set(shared)].filter(Boolean).join('\n'); draft($('txt').value); }
 if (location.search && !PREVIEW) history.replaceState(null, '', location.pathname);
-render(); grow(); setInterval(nag, 20000); nag(); checkNano(); sync(); resumeAi();
+render(); grow(); setInterval(nag, 20000); nag(); checkNano(); sync(); resumeAi(); await rescue();
 if (q.get('a') === 'dictar') dictate();
 if (!PREVIEW) { navigator.storage?.persist?.().catch(() => {}); const had = navigator.serviceWorker?.controller; navigator.serviceWorker?.addEventListener('controllerchange', () => had && toast('Hay una versión nueva', 'Actualizar', () => location.reload())); navigator.serviceWorker?.register('sw.js').catch(e => console.warn(e)); }
