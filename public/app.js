@@ -142,7 +142,7 @@ let tt; const T = $('toast');
 function toast(msg, act, fn) {
   const t = T; t.textContent = msg; ([...document.querySelectorAll('dialog[open]')].at(-1) || document.body).append(t); // dentro del panel abierto, o quedaría debajo
   if (act) { const b = document.createElement('button'); b.textContent = act; b.onclick = () => { t.className = ''; fn(); }; t.append(b); }
-  t.className = 'on'; const top = CAP.getBoundingClientRect(); t.style.bottom = (top.height && !set.open ? innerHeight - top.top + (ed.open ? 64 : 12) : 70) + 'px'; clearTimeout(tt); tt = setTimeout(() => t.className = '', act ? 7000 : 4500);
+  t.className = 'on'; const y = (set.open ? null : ed.open ? $('tools') : CAP)?.getBoundingClientRect().top; t.style.bottom = (y ? innerHeight - y + 10 : 70) + 'px'; clearTimeout(tt); tt = setTimeout(() => t.className = '', act ? 7000 : 4500);
 }
 
 // ---------- Clasificación, siempre en el dispositivo ----------
@@ -230,7 +230,7 @@ async function takeFiles() {
   catch { own.atts = mine; renderAtts(); toast('No hay espacio para guardar el adjunto.'); return null; }
 }
 // Añadir a una nota ya creada, con las mismas opciones que al crearla
-async function addTo(id) {
+async function addTo(id, voice) {
   const own = cx, text = $('txt').value.trim(); if (running.has(id)) return;
   if (!text && !own.atts.length) { if (kv.smart && byId(id).text.trim()) return void await transform(id, ''); return $('txt').focus(); }
   const files = await takeFiles(); if (!files) return;
@@ -239,16 +239,18 @@ async function addTo(id) {
   let ok = true;
   if (text && kv.smart && had.text.trim()) { ok = await transform(id, text); if (!ok && !own.text && !$('txt').value) put(text); }
   else if (text) {
-    const old = byId(id).text, now = [old.trimEnd(), text].filter(Boolean).join('\n\n'); await save(had, { text: now, _ai: null });
+    const old = byId(id).text; let now;
+    if (editor && target === id) now = editor.insert(text, voice); // onChange ya la guarda
+    else { now = old.trimEnd() + (old.trim() ? ' ' : '') + text; await save(had, { text: now, _ai: null }); }
     if (kv.smart) ok = await transform(id, '');
-    else toast('Añadido', 'Deshacer', async () => { if (byId(id).text === now) await save(had, { text: old }); refreshEd(id); });
+    else toast('Añadido', 'Deshacer', async () => { if (byId(id).text === now) await save(had, { text: old }); refreshEd(id); render(); });
   } else toast('Adjunto añadido');
   const it = byId(id);
   if (ok && kv.ai && it.text.trim() && !it.folder && !it.sug) { const t = it.text, s = await suggest(t, id), n = byId(id); if (n.due) Object.assign(s, { kind: 'tarea', due: n.due, time: n.time, rep: n.rep }); if (n.text === t && !n.folder && !n.sug && (s.folderName || s.kind !== n.kind || s.due !== (n.due || null))) { const w = await save(n, { sug: s }); if (kv.direct) await applySug(w); } }
   refreshEd(id);
 }
-async function capture() {
-  if (target) return addTo(target);
+async function capture(voice) {
+  if (target) return addTo(target, voice);
   const text = $('txt').value.trim(); if (!text && !cx.atts.length) { $('txt').focus(); return; }
   const files = await takeFiles(); if (!files) return;
   $('txt').value = ''; cx.text = ''; draft(''); grow();
@@ -292,7 +294,7 @@ const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let sr = null, micOn = false, heard = false, before = '';
 const live = t => { $('live').hidden = !t; $('live').textContent = t || ''; };
 const local = async () => { try { return await SR.available({ langs: [kv.lang], processLocally: true }); } catch { return 'unavailable'; } };
-function micUi() { $('mic').className = micOn ? 'mic on' : 'mic'; $('mic').innerHTML = micOn ? svg('stop') + 'Parar' : svg('mic') + 'Dictar'; $('lang').textContent = kv.lang === 'es-ES' ? 'ES' : 'EN'; $('lang').title = 'Idioma del dictado'; }
+function micUi() { $('mic').className = micOn ? 'mic on' : 'mic'; $('mic').innerHTML = micOn ? svg('stop') + 'Parar' : svg('mic') + 'Dictar'; $('lang').textContent = kv.lang === 'es-ES' ? 'ES' : 'EN'; $('lang').title = 'Idioma del dictado'; ed.classList.toggle('hear', micOn); }
 function stopMic() { micOn = false; try { sr?.abort(); } catch {} sr = null; micUi(); live(''); }
 async function dictate() {
   if (micOn) { micOn = false; try { sr?.stop(); } catch {} return; }
@@ -316,18 +318,18 @@ function listen(onDevice) {
   r.onerror = e => { err = e.error; };
   r.onend = () => {
     if (sr !== r) return;
-    if (got) { before = before ? before + ' ' + got : got[0].toUpperCase() + got.slice(1); $('txt').value = before; grow(); draft(before); heard = true; }
+    if (got) { before = before ? before + ' ' + got : target ? got : got[0].toUpperCase() + got.slice(1); $('txt').value = before; grow(); draft(before); heard = true; }
     if (micOn && got && !err) return listen(onDevice); // una pausa corta no corta el dictado
     sr = null; micOn = false; micUi(); live('');
     if (['not-allowed', 'service-not-allowed'].includes(err)) return toast(PREVIEW ? 'Aquí no hay acceso al micrófono. En la app instalada sí lo tendrás.' : 'Da permiso al micrófono en los ajustes del navegador para dictar.');
     if (err === 'network') toast('La transcripción necesita conexión. Prueba la nota de voz.');
     else if (err === 'audio-capture') toast('No encuentro ningún micrófono.');
     else if (err === 'language-not-supported') toast('Este idioma no está disponible para dictar aquí.');
-    if (heard && kv.quick) capture(); else if (!heard && (!err || err === 'no-speech')) toast('No he oído nada.');
+    if (heard && kv.quick) capture(true); else if (!heard && (!err || err === 'no-speech')) toast('No he oído nada.');
   };
   try { r.start(); } catch { stopMic(); toast('No he podido empezar a dictar.'); }
 }
-$('mic').onclick = dictate;
+$('mic').onclick = dictate; CAP.addEventListener('pointerdown', e => { if (e.target.closest('#mic,#lang')) e.preventDefault(); }); // no quitar el cursor de la nota
 $('lang').onclick = () => { if (micOn) return; setKv('lang', kv.lang === 'es-ES' ? 'en-US' : 'es-ES'); micUi(); toast(kv.lang === 'es-ES' ? 'Dictado en español' : 'Dictation in English'); };
 
 let recorder = null;
@@ -396,14 +398,14 @@ document.addEventListener('keydown', e => {
 });
 
 // ---------- Editor ----------
-const ed = $('ed'); let refreshEd = () => {};
+let editor = null; const ed = $('ed'); let refreshEd = () => {};
 function edit(id) {
   let it = byId(id); if (!it) return;
   const upd = async p => { it = await save(it, p); };
-  let B; const cal = () => ({ ...it, text: plain(it.text) });
+  editor?.destroy(); editor = null; const cal = () => ({ ...it, text: plain(it.text) });
   refreshEd = x => { if (ed.open && x === id) { it = byId(id); draw(); } };
   const draw = async () => {
-    const typing = document.activeElement === $('txt');
+    const typing = document.activeElement === $('txt'), writing = editor?.focused();
     ed.innerHTML = `<div class="top"><button class="ic" data-x aria-label="Cerrar">${svg('x')}</button><span class="sp"></span><button class="btn" data-say>${svg('say')}Leer</button><button class="ic" data-pin aria-label="Fijar arriba" aria-pressed="${!!it.pin}">${svg('pin')}</button><button class="ic" data-del aria-label="Borrar">${svg('bin')}</button></div>
     <div class="in"><div id="blk"></div>
     ${it.raw && it.raw !== it.text ? `<details><summary>Ver el texto original</summary><p>${esc(it.raw)}</p><button class="btn" data-raw>Volver al original</button></details>` : ''}
@@ -412,11 +414,13 @@ function edit(id) {
     <div class="seg">${[['nota', 'Nota'], ['idea', 'Idea'], ['tarea', 'Tarea']].map(([k, n]) => `<button data-k="${k}" aria-pressed="${it.kind === k}">${n}</button>`).join('')}</div>
     <div class="fld"><label>Carpeta<select id="ef"><option value="">Sin carpeta</option>${folders().map(f => `<option value="${esc(f.id)}" ${f.id === it.folder ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}<option value="+">Nueva carpeta…</option></select></label><label id="enl" hidden>Nombre de la carpeta<input id="en" maxlength="60"></label></div>
     ${it.kind === 'tarea' ? `<div class="fld"><label>Día<input type="date" id="edd" value="${esc(it.due || '')}"></label><label>Hora<input type="time" id="edt" value="${esc(it.time || '')}"></label><label>Repetir<select id="edr">${[['', 'No'], ['d', 'Cada día'], ['w', 'Cada semana'], ['m', 'Cada mes']].map(([v, n]) => `<option value="${v}" ${v === (it.rep || '') ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>` : ''}
-    <div class="acts">${it.kind === 'tarea' && it.due ? `<a class="btn" id="gcal" target="_blank" rel="noopener noreferrer" href="${esc(googleUrl(cal()))}">Añadir a Google Calendar</a><button class="btn" data-ics>Otro calendario</button>` : ''}${it.sug ? '' : '<button class="btn" data-sug>Clasificar por mí</button>'}${it.trash ? '<button class="btn pri" data-back>Restaurar</button>' : ''}</div></div>
-    <div id="tools">${[['h', 'Título'], ['ul', 'Lista'], ['ol', 'Lista numerada'], ['check', 'Casillas'], ['table', 'Tabla']].map(([k, n]) => `<button type="button" class="ic" data-to="${k}" aria-label="${n}" title="${n}">${svg(k === 'check' ? 'tarea' : k)}</button>`).join('')}<button type="button" class="btn" data-off hidden>Desmarcar</button><button type="button" class="ic" data-undo aria-label="Deshacer" title="Deshacer">${svg('undo')}</button></div>`;
+    <div class="acts"><button class="btn" data-off hidden>Desmarcar todo</button>${it.kind === 'tarea' && it.due ? `<a class="btn" id="gcal" target="_blank" rel="noopener noreferrer" href="${esc(googleUrl(cal()))}">Añadir a Google Calendar</a><button class="btn" data-ics>Otro calendario</button>` : ''}${it.sug ? '' : '<button class="btn" data-sug>Clasificar por mí</button>'}${it.trash ? '<button class="btn pri" data-back>Restaurar</button>' : ''}</div></div>
+    <div id="tools"><div class="tb" hidden>${[['row', 'Añadir fila'], ['col', 'Añadir columna'], ['norow', 'Quitar fila'], ['nocol', 'Quitar columna']].map(([k, n]) => `<button type="button" class="btn" data-t="${k}">${n}</button>`).join('')}</div>${it.trash ? '' : `<button type="button" class="ic" data-mic aria-label="Dictar donde está el cursor" title="Dictar aquí">${svg('mic')}</button>`}${[['h', 'Título'], ['ul', 'Lista'], ['ol', 'Lista numerada'], ['check', 'Casillas'], ['table', 'Tabla']].map(([k, n]) => `<button type="button" class="ic" data-to="${k}" aria-label="${n}" title="${n}">${svg(k === 'check' ? 'tarea' : k)}</button>`).join('')}<button type="button" class="ic" data-undo aria-label="Deshacer" title="Deshacer">${svg('undo')}</button></div>`;
     if (it.trash) document.body.append(CAP); else ed.append(CAP); useFor(it.trash ? '' : id); if (typing) $('txt').focus();
     hydrate(ed); if (T.className) ed.append(T);
-    B = mount($('blk'), $('tools'), it.text, t => { it = { ...it, text: t }; upd({ text: t, _ai: null }); const g = $('gcal'); if (g) g.href = googleUrl(cal()); }, svg);
+    // el editor se conserva entre redibujados: así no se pierden el cursor ni el historial de deshacer
+    if (editor) { $('blk').replaceWith(editor.root); editor.bind($('tools')); if (editor.md() !== it.text) editor.set(it.text); if (writing) editor.focus(); }
+    else editor = mount($('blk'), $('tools'), it.text, t => { it = { ...it, text: t }; upd({ text: t, _ai: null }); const g = $('gcal'); if (g) g.href = googleUrl(cal()); });
     $('ef').onchange = async e => { if (e.target.value === '+') { $('enl').hidden = false; $('en').focus(); } else { $('enl').hidden = true; await upd({ folder: e.target.value || null }); } };
     $('en').onchange = async e => { const id = await ensureFolder(e.target.value); if (id) { await upd({ folder: id }); draw(); } };
     if ($('edd')) { $('edd').onchange = async e => { await upd({ due: e.target.value || null, ...(e.target.value ? {} : { time: null, rep: null }), nag: null }); draw(); }; $('edt').onchange = async e => { await upd({ time: e.target.value || null, due: it.due || (e.target.value ? today() : null), nag: null }); draw(); }; $('edr').onchange = async e => { await upd({ rep: e.target.value || null, due: it.due || (e.target.value ? today() : null) }); draw(); }; }
@@ -424,7 +428,7 @@ function edit(id) {
   ed.onclick = async e => {
     if (e.target === ed) return ed.close();
     const b = e.target.closest('button'); if (!b) return; const D = b.dataset;
-    if ('x' in D) ed.close(); if ('say' in D) speak(plain(it.text), b); if ('pin' in D) { await upd({ pin: !it.pin }); draw(); }
+    if ('mic' in D) return dictate(); if ('off' in D) editor.uncheck(); if ('x' in D) ed.close(); if ('say' in D) speak(plain(it.text), b); if ('pin' in D) { await upd({ pin: !it.pin }); draw(); }
     if ('del' in D) { if (it.trash) return sure(b, async () => { await kill(it); ed.close(); }, '¿Borrar?'); ed.close(); trash(it); }
     if (D.k) { await upd({ kind: D.k, ...(D.k === 'tarea' ? {} : { due: null, time: null, rep: null, done: null }) }); draw(); }
     if (D.rm) sure(b, async () => { await upd({ files: it.files.filter(f => f.id !== D.rm), gone: [...(it.gone || []), D.rm] }); await dropFile(D.rm); draw(); }, '¿Quitar?');
@@ -435,7 +439,7 @@ function edit(id) {
   };
   ed.showModal(); draw(); ed.focus();
 }
-ed.onclose = () => { if (ed.open) return; document.body.append(T, CAP); const left = $('txt').value.trim() || cx.atts.length; useFor(''); if (left) toast('Has dejado algo sin añadir. Sigue ahí al volver a abrir la nota.'); window.speechSynthesis?.cancel(); render(); };
+ed.onclose = () => { if (ed.open) return; editor?.destroy(); editor = null; document.body.append(T, CAP); const left = $('txt').value.trim() || cx.atts.length; useFor(''); if (left) toast('Has dejado algo sin añadir. Sigue ahí al volver a abrir la nota.'); window.speechSynthesis?.cancel(); render(); };
 
 async function download(filename, blob) {
   if (PREVIEW) { const d = await window.claude?.use?.('downloads'); if (!d) return toast('Aquí no se pueden descargar archivos.'); try { await d.save({ filename, data: blob }); } catch { toast('Descarga cancelada.'); } return; }

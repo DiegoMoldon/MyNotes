@@ -53,7 +53,7 @@ export function fromAi(r) {
   const out = [], title = s(r.titulo).slice(0, 140);
   for (const b of r.bloques) {
     if (b?.tipo === 'subtitulo' && s(b.texto)) out.push({ t: 'h', x: s(b.texto) });
-    else if (b?.tipo === 'parrafo') { const x = String(b.texto ?? '').trim(); if (x) out.push({ t: 'p', x }); }
+    else if (b?.tipo === 'parrafo') { const x = String(b.texto ?? '').trim(); if (x) { if (out.at(-1)?.t === 'p') out.push({ t: 'p', x: '' }); out.push({ t: 'p', x }); } }
     else if (['lista', 'numerada', 'casillas'].includes(b?.tipo)) {
       const items = arr(b.elementos).map(s).filter(Boolean).map(x => { const m = x.match(/^\[( |x)\]\s*(.*)$/i); return b.tipo === 'casillas' ? { x: m ? m[2] : x, on: !!m && m[1] !== ' ' } : { x: m ? m[2] : x }; });
       if (items.length) out.push({ t: { lista: 'ul', numerada: 'ol', casillas: 'check' }[b.tipo], items });

@@ -1,7 +1,7 @@
 import test from 'node:test'; import a from 'node:assert/strict';
 import { parse, serialize, plain, summary } from '../public/rich.js'; import { fromAi, viaGroq, buildPrompt, SCHEMA } from '../public/ai.js';
 const MD = '## Compra\n\nTexto\ncon dos líneas\n\n- [ ] Leche\n- [x] Pan\n\n- uno\n\n1. a\n2. b\n\n| Opción | Pros \\| más |\n| --- | --- |\n| X | [ ] hacer |\n| Y |  |';
-test('ida y vuelta', () => { const p = parse(MD); a.deepEqual(p.map(b => b.t), ['h', 'p', 'check', 'ul', 'ol', 'table']); a.equal(serialize(p), MD); a.equal(p[5].rows[0][1], 'Pros | más'); });
+test('ida y vuelta', () => { const p = parse(MD); a.deepEqual(p.map(b => b.t), ['h', 'p', 'p', 'check', 'ul', 'ol', 'table']); a.equal(serialize(p), MD); a.equal(p[6].rows[0][1], 'Pros | más'); });
 test('los textos antiguos no se estropean', () => { for (const t of ['hola', '#etiqueta y ya', 'a | b', '-5 grados', '2026. Año nuevo', 'uno\ndos', '| suelto', '3.5 kg']) a.equal(serialize(parse(t)), t); });
 test('estable tras editar', () => { for (const t of ['- \n- x', '- [ ]', '| a |\n| -- |', '* a\n* b', '# T', 'a\n\n\n\nb']) { const s = serialize(parse(t)); a.equal(serialize(parse(s)), s); } });
 test('texto y resumen', () => { const s = summary(MD); a.equal(s.head, 'Compra'); a.equal(s.done, 1); a.equal(s.total, 3); a.ok(!/[\[#|]/.test(plain('## T\n\n- [x] a\n\n| b | c |\n| -- | -- |\n| 1 | 2 |'))); });
@@ -18,4 +18,10 @@ test('Groq: cambia de modelo si uno falla y distingue errores', async () => {
   globalThis.fetch = async () => new Response('', { status: 401 }); await a.rejects(viaGroq('k', p), { code: 'auth' });
   globalThis.fetch = async () => new Response('', { status: 429 }); await a.rejects(viaGroq('k', p), { code: 'rate' });
   globalThis.fetch = async () => { throw new TypeError(); }; await a.rejects(viaGroq('k', p), { code: 'offline' });
+});
+test('cada línea en blanco se conserva exactamente', () => {
+  const alpha = ['a', '', '## h', '- x', '- [ ] y', '| c |\n| --- |\n| d |'];
+  for (let n = 0; n < 6 ** 5; n++) { const bs = []; let k = n; for (let i = 0; i < 5; i++) { bs.push(alpha[k % 6]); k = Math.floor(k / 6); }
+    const doc = bs.flatMap(x => x ? parse(x) : [{ t: 'p', x: '' }]), md = serialize(doc); a.equal(serialize(parse(md)), md, JSON.stringify(bs));
+    const trim = d => { d = [...d]; while (d.length && d.at(-1).t === 'p' && !d.at(-1).x) d.pop(); return JSON.stringify(d); }; a.equal(trim(parse(md)), trim(doc), JSON.stringify(md)); }
 });

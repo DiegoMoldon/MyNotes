@@ -5,42 +5,52 @@ const LI = [['check', /^\s*[-*•]\s\[( |x|X)?\](?:\s(.*))?$/], ['ul', /^\s*[-*�
 const cells = l => l.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
 const isSep = l => l !== undefined && /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/.test(l) && l.includes('|');
 
+// Cada línea de texto es un párrafo y las líneas en blanco se conservan como párrafos vacíos.
+// Junto a un título, lista o tabla, una línea en blanco es solo el separador del formato.
 export function parse(md) {
-  const L = (md || '').replace(/\r\n?/g, '\n').split('\n'), out = []; let open = false;
+  const L = (md || '').replace(/\r\n?/g, '\n').split('\n'), out = []; let blank = 0, prev = null;
+  const push = b => {
+    const p = b.t === 'p', first = !prev, was = prev === 'p';
+    let n = first ? (p ? blank : blank - 1) : p && was ? blank : p || was ? blank - 1 : blank - 2;
+    while (n-- > 0) out.push({ t: 'p', x: '' });
+    out.push(b); prev = b.t; blank = 0;
+  };
   for (let i = 0; i < L.length; i++) {
-    const l = L[i], last = out.at(-1);
-    if (!l.trim()) { open = false; continue; }
+    const l = L[i];
+    if (!l.trim()) { blank++; continue; }
     const h = l.match(/^#{1,4}\s+(.*)$/);
-    if (h) { out.push({ t: 'h', x: h[1] }); open = false; continue; }
+    if (h) { push({ t: 'h', x: h[1] }); continue; }
     if (l.trim().startsWith('|') && isSep(L[i + 1])) {
       const rows = [cells(l)]; i += 2;
       while (i < L.length && L[i].trim().startsWith('|')) rows.push(cells(L[i++]));
       i--; const n = Math.max(...rows.map(r => r.length));
-      out.push({ t: 'table', rows: rows.map(r => [...r, ...Array(n - r.length).fill('')]) }); open = false; continue;
+      push({ t: 'table', rows: rows.map(r => [...r, ...Array(n - r.length).fill('')]) }); continue;
     }
     const k = LI.find(([, re]) => re.test(l)), m = k && l.match(k[1]);
     if (m) {
       const it = k[0] === 'check' ? { x: m[2] || '', on: /x/i.test(m[1] || '') } : { x: m[1] || '' };
-      if (open && last?.t === k[0]) last.items.push(it); else out.push({ t: k[0], items: [it] });
-      open = true; continue;
+      if (!blank && prev === k[0]) out.at(-1).items.push(it); else push({ t: k[0], items: [it] });
+      continue;
     }
-    if (open && last?.t === 'p') last.x += '\n' + l; else out.push({ t: 'p', x: l });
-    open = true;
+    push({ t: 'p', x: l });
   }
   return out;
 }
 
 const one = s => String(s ?? '').replace(/\s*\n\s*/g, ' ');
 export function serialize(blocks) {
-  return blocks.map(b => {
-    if (b.t === 'p') return b.x.replace(/\n{2,}/g, '\n').replace(/^\n|\n$/g, '');
-    if (b.t === 'h') return b.x.trim() ? '## ' + one(b.x).trim() : '';
-    if (b.t === 'table') {
+  let out = '', prev = null;
+  for (const b of blocks) {
+    let s;
+    if (b.t === 'p') s = b.x;
+    else if (b.t === 'h') { if (!b.x.trim()) continue; s = '## ' + one(b.x).trim(); }
+    else if (b.t === 'table') {
       const row = r => '| ' + r.map(c => one(c).replace(/\|/g, '\\|')).join(' | ') + ' |';
-      return [row(b.rows[0]), '|' + b.rows[0].map(() => ' --- |').join(''), ...b.rows.slice(1).map(row)].join('\n');
-    }
-    return b.items.map((it, i) => (b.t === 'check' ? `- [${it.on ? 'x' : ' '}] ` : b.t === 'ol' ? `${i + 1}. ` : '- ') + one(it.x)).join('\n');
-  }).filter(Boolean).join('\n\n');
+      s = [row(b.rows[0]), '|' + b.rows[0].map(() => ' --- |').join(''), ...b.rows.slice(1).map(row)].join('\n');
+    } else s = b.items.map((it, i) => (b.t === 'check' ? `- [${it.on ? 'x' : ' '}] ` : b.t === 'ol' ? `${i + 1}. ` : '- ') + one(it.x)).join('\n');
+    out += (prev === null ? '' : prev === 'p' && b.t === 'p' ? '\n' : '\n\n') + s; prev = b.t;
+  }
+  return out.replace(/\n+$/, '');
 }
 
 export const cellBox = c => { const m = c.match(/^\[( |x|X)\]\s?(.*)$/s); return m && { on: m[1] !== ' ', x: m[2] }; };
@@ -62,4 +72,3 @@ export function summary(md) {
   return { head, rest, done, total };
 }
 
-export const toggleAllOff = bs => bs.map(b => b.t === 'check' ? { ...b, items: b.items.map(i => ({ ...i, on: false })) } : b.t === 'table' ? { ...b, rows: b.rows.map(r => r.map(c => cellBox(c) ? '[ ] ' + cellBox(c).x : c)) } : b);
