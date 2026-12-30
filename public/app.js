@@ -1,4 +1,4 @@
-import { norm, iso, parseIso, parseWhen, classify, nextDue, langOf, googleUrl, ics } from './core.js';
+import { norm, iso, parseIso, parseWhen, nextDue, langOf, googleUrl, ics } from './core.js';
 import { plain, summary } from './rich.js';
 import { mount } from './blocks.js';
 import { buildPrompt, fromAi, viaGroq, viaClaude, checkKey, AiError, AI_MSG } from './ai.js';
@@ -13,7 +13,7 @@ const P = {
   menu: 'M4 7h16M4 12h16M4 17h16', find: 'M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15.5 15.5 20 20', mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21',
   stop: 'M7 7h10v10H7z', wave: 'M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4', pic: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01', nota: 'M6 4h12v16H6zM9 9h6M9 13h6',
   idea: 'M9 17h6M10 20.5h4M12 3a6 6 0 0 0-3.5 10.9c.4.3.5.7.5 1.1h6c0-.4.1-.8.5-1.1A6 6 0 0 0 12 3', check: 'm5 12 5 5 9-10', tarea: 'M4.5 4.5h15v15h-15zM8.5 12l2.5 2.5 4.5-5', all: 'M5 5h14M5 10h14M5 15h14M5 20h8', inbox: 'M4 13l3-8h10l3 8v6H4zM4 13h5l1 2.5h4L15 13h5',
-  dir: 'M3.5 6h6l2 2.5h9V19h-17z', bin: 'M5 7h14M10 4h4M7 7l1 13h8l1-13', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5', plus: 'M12 5v14M5 12h14', x: 'M6 6l12 12M18 6 6 18', pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7', say: 'M4 10v4h3l5 4V6L7 10zM15.5 9.5a4 4 0 0 1 0 5M18 7a8 8 0 0 1 0 10', wand: 'M5 19 15 9M13 5v3M19 11h-3M17.5 6.5l-1.5 1.5M8 6h.01M18 16h.01', undo: 'M9 7 5 11l4 4M5 11h9a5 5 0 0 1 0 10h-2', h: 'M7 5v14M17 5v14M7 12h10', ul: 'M9 7h11M9 12h11M9 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01', ol: 'M10 7h10M10 12h10M10 17h10M4 6l1.5-1v5M4 14h2.5L4 18h2.5', table: 'M4 5h16v14H4zM4 10h16M12 5v14', edit: 'M5 19l1-4L16 5l3 3L9 18z',
+  dir: 'M3.5 6h6l2 2.5h9V19h-17z', bin: 'M5 7h14M10 4h4M7 7l1 13h8l1-13', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5', plus: 'M12 5v14M5 12h14', x: 'M6 6l12 12M18 6 6 18', pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7', say: 'M4 10v4h3l5 4V6L7 10zM15.5 9.5a4 4 0 0 1 0 5M18 7a8 8 0 0 1 0 10', wand: 'M4 20 14.5 9.5M12.5 7.5l4 4M17 2.5v4M15 4.5h4M7 4v3M5.5 5.5h3M20 13v3M18.5 14.5h3', undo: 'M9 7 5 11l4 4M5 11h9a5 5 0 0 1 0 10h-2', h: 'M7 5v14M17 5v14M7 12h10', ul: 'M9 7h11M9 12h11M9 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01', ol: 'M10 7h10M10 12h10M10 17h10M4 6l1.5-1v5M4 14h2.5L4 18h2.5', table: 'M4 5h16v14H4zM4 10h16M12 5v14', edit: 'M5 19l1-4L16 5l3 3L9 18z',
 };
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${P[k]}"/></svg>`;
 
@@ -74,10 +74,6 @@ const REP = { d: 'cada día', w: 'cada semana', m: 'cada mes' };
 const whenLabel = it => it.due ? dayLabel(it.due) + (it.time ? ', ' + it.time : '') + (it.rep ? ', ' + REP[it.rep] : '') : '';
 const linksIn = t => [...new Set((t.match(/https?:\/\/[^\s<>"'|]+/g) || []).map(u => u.replace(/[.,;:!?)\]]+$/, '')))];
 
-function sugText(s) {
-  const k = { nota: 'Nota', idea: 'Idea', tarea: 'Tarea' }[s.kind], w = whenLabel(s);
-  return `${k}${w ? ', ' + w[0].toLowerCase() + w.slice(1) : ''}` + (s.folderName ? ` en ${s.folder && folderName(s.folder) ? '' : 'la carpeta nueva '}<b>${esc(s.folderName)}</b>` : '');
-}
 function row(it) {
   const icon = it.kind === 'tarea' ? `<button class="ic" data-do="done" aria-label="${it.done ? 'Marcar pendiente' : 'Marcar hecha'}"><span class="box">${svg('check')}</span></button>` : `<span class="ic">${svg(it.kind)}</span>`;
   const m = [];
@@ -94,8 +90,7 @@ function row(it) {
   ${img ? `<img data-file="${esc(img.id)}" data-do="open" alt="">` : '<span></span>'}
   ${aud ? `<audio controls preload="none" data-file="${esc(aud.id)}"></audio>` : ''}
   ${l.length ? `<div class="links">${l.slice(0, 3).map(u => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(u.replace(/^https?:\/\/(www\.)?/, ''))}</a>`).join('')}</div>` : ''}
-  ${busy ? '<div class="sug"><span class="busy">Organizando con IA…</span></div>' : it._ai && !it.trash ? `<div class="sug"><span>${esc(AI_MSG[it._ai] || AI_MSG.fail)}</span><button class="yes" data-do="ai">Reintentar</button><button data-do="noai">Dejar así</button></div>` : ''}
-  ${it.sug && !it.trash && !busy ? `<div class="sug"><span>${sugText(it.sug)}</span><button class="yes" data-do="yes">Aceptar</button><button data-do="open">Cambiar</button><button data-do="no">No</button></div>` : ''}</article>`;
+  ${busy ? '<div class="sug"><span class="busy">Organizando con IA…</span></div>' : it._ai && !it.trash ? `<div class="sug"><span>${esc(AI_MSG[it._ai] || AI_MSG.fail)}</span><button class="yes" data-do="ai">Reintentar</button><button data-do="noai">Dejar así</button></div>` : ''}</article>`;
 }
 function current() {
   const q = norm($('q').value).split(/\s+/).filter(Boolean);
@@ -107,7 +102,7 @@ function current() {
   if (view.startsWith('f:')) l = l.filter(i => i.folder === view.slice(2));
   return l;
 }
-const EMPTY = { tareas: ['Nada pendiente', 'Escribe «llamar al dentista mañana a las 5» y la fecha se pone sola.'], ideas: ['Aún no hay ideas', 'Empieza una nota con «idea» y aparecerá aquí.'], papelera: ['La papelera está vacía', 'Lo que borres se queda aquí 30 días.'], bandeja: ['Todo tiene carpeta', 'Las notas sin clasificar aparecen aquí.'] };
+const EMPTY = { tareas: ['Nada pendiente', 'Escribe «llamar al dentista mañana a las 5» y la fecha se pone sola.'], ideas: ['Aún no hay ideas', 'Lo que apuntes desde esta pantalla se guarda como idea.'], papelera: ['La papelera está vacía', 'Lo que borres se queda aquí 30 días.'], bandeja: ['Todo tiene carpeta', 'Las notas que no estén en ninguna carpeta aparecen aquí.'] };
 function render() {
   if (view.startsWith('f:') && !folderName(view.slice(2))) view = 'todas';
   const its = items(), n = f => its.filter(f).length || '';
@@ -119,7 +114,7 @@ function render() {
   $('title').textContent = searching ? 'Resultados' : view === 'papelera' ? 'Papelera' : VIEWS[view]?.[0] || folderName(view.slice(2));
   let l = current(), h = '';
   if (!l.length) {
-    const [a, c] = searching ? ['Sin resultados', 'Prueba con otra palabra. La búsqueda ignora acentos y mayúsculas.'] : EMPTY[view] || ['Apunta lo primero que tengas en la cabeza', 'Escríbelo abajo o pulsa Dictar. Con «Clasificar» activado, te propongo si es nota, idea o tarea, su fecha y su carpeta.'];
+    const [a, c] = searching ? ['Sin resultados', 'Prueba con otra palabra. La búsqueda ignora acentos y mayúsculas.'] : EMPTY[view] || ['Apunta lo primero que tengas en la cabeza', 'Escríbelo abajo o pulsa el micrófono para dictarlo. Con la varita encendida, la IA le da forma de lista, tabla o lo que mejor encaje.'];
     h = `<div class="empty"><strong>${a}</strong><p>${c}</p></div>`;
   } else if (view === 'tareas' && !searching) {
     const t = today(), wk = new Date(); wk.setDate(wk.getDate() + 7); const w = iso(wk);
@@ -140,59 +135,29 @@ document.addEventListener('play', e => { if (e.target.closest?.('#list')) playin
 for (const ev of ['pause', 'ended']) document.addEventListener(ev, () => { playing = null; if (pendingRender) { pendingRender = false; document.activeElement?.blur?.(); render(); } }, true);
 
 let tt; const T = $('toast');
+const placeT = () => { const y = (set.open ? null : ed.open ? $('tools') : CAP)?.getBoundingClientRect().top; T.style.bottom = (y ? innerHeight - y + 10 : 70) + 'px'; }; // siempre por encima de las barras
 function toast(msg, act, fn) {
   const t = T; t.textContent = msg; ([...document.querySelectorAll('dialog[open]')].at(-1) || document.body).append(t); // dentro del panel abierto, o quedaría debajo
   if (act) { const b = document.createElement('button'); b.textContent = act; b.onclick = () => { t.className = ''; fn(); }; t.append(b); }
-  t.className = 'on'; const y = (set.open ? null : ed.open ? $('tools') : CAP)?.getBoundingClientRect().top; t.style.bottom = (y ? innerHeight - y + 10 : 70) + 'px'; clearTimeout(tt); tt = setTimeout(() => t.className = '', act ? 7000 : 4500);
-}
-
-// ---------- Clasificación, siempre en el dispositivo ----------
-const nano = { state: 'unavailable', session: null };
-const nanoOpt = { expectedInputs: [{ type: 'text', languages: ['es', 'en'] }], expectedOutputs: [{ type: 'text', languages: ['es'] }] };
-async function checkNano() { try { nano.state = await LanguageModel.availability(nanoOpt); } catch { nano.state = 'unavailable'; } }
-async function suggest(text, id, fixed) {
-  text = plain(text); const fs = folders(), s = classify(text, fs, items().filter(i => i.id !== id && !i.sug).map(i => ({ ...i, text: plain(i.text) })));
-  if (kv.nano && nano.state === 'available') try {
-    nano.session ||= await LanguageModel.create(nanoOpt);
-    const ses = await nano.session.clone();
-    const schema = { type: 'object', required: ['tipo', 'carpeta'], properties: { tipo: { enum: ['nota', 'idea', 'tarea'] }, carpeta: { type: 'string' } } };
-    const ask = ses.prompt(`Clasifica esta nota personal. Tarea = algo que hay que hacer. Idea = ocurrencia. Nota = información.\nCarpetas existentes: ${JSON.stringify(fs.map(f => f.name))}. Usa una existente si encaja; si no, propone un nombre corto de una o dos palabras en español.\nNota: ${JSON.stringify(text.slice(0, 2000))}`, { responseConstraint: schema, signal: AbortSignal.timeout(15000) });
-    const r = JSON.parse(await ask); ses.destroy();
-    const f = fs.find(f => norm(f.name) === norm(r.carpeta));
-    s.kind = r.tipo; s.folder = f?.id || null; s.folderName = f?.name || r.carpeta.trim().slice(0, 40) || null;
-    Object.assign(s, r.tipo === 'tarea' ? parseWhen(text) : { due: null, time: null, rep: null });
-  } catch (e) { console.warn('IA local', e); }
-  if (fixed) { s.folder = fixed; s.folderName = folderName(fixed); }
-  return s;
-}
-async function applySug(it, s = it.sug) {
-  if (!s) return it;
-  const folder = (s.folder && folderName(s.folder) ? s.folder : s.folderName ? await ensureFolder(s.folderName) : null) || it.folder || null;
-  return save(it, { kind: s.kind, folder, due: s.due, time: s.time, rep: s.rep, sug: null });
+  t.className = 'on'; placeT(); clearTimeout(tt); tt = setTimeout(() => t.className = '', act ? 7000 : 4500);
 }
 
 // ---------- Transformación con IA ----------
 const running = new Set();
 const aiReady = () => PREVIEW || !!kv.groq;
-async function transform(id, instruction, fixed) {
+async function transform(id, instruction) {
   const it = byId(id); if (!it || running.has(id) || !it.text.trim()) return false;
   if (!aiReady()) { settings('ia'); return false; }
   const sent = it.text; running.add(id); capUi(); if (it._ai) await write({ ...it, _ai: null }); if (!ed.open) render();
   let code = null;
   try {
     if (!PREVIEW && !navigator.onLine) throw new AiError('offline');
-    const p = buildPrompt({ text: sent, instruction, folders: folders().map(f => f.name), today: today() });
+    const p = buildPrompt({ text: sent, instruction, today: today() });
     const r = fromAi(PREVIEW ? await viaClaude(p) : await viaGroq(kv.groq, p)), now = byId(id);
     if (!now || now.dead || now.trash || now.text !== sent) { toast('La nota ha cambiado mientras la IA trabajaba. La dejo como la tienes.'); return false; }
     const patch = { text: r.text, raw: now.raw ?? sent, _ai: null };
-    if (kv.ai && !now.folder) {
-      const f = folders().find(f => norm(f.name) === norm(r.folder)), w = now.due ? { due: now.due, time: now.time, rep: now.rep } : r.kind === 'tarea' ? parseWhen(instruction ? plain(r.text) : sent) : { due: null, time: null, rep: null };
-      const s = { kind: r.kind, folder: f?.id || null, folderName: f?.name || r.folder || null, ...w };
-      if (fixed) { s.folder = fixed; s.folderName = folderName(fixed); }
-      if (s.folderName || s.kind !== now.kind || s.due !== (now.due || null)) patch.sug = s;
-    }
-    let done = await save(now, patch); if (kv.direct && done.sug) done = await applySug(done);
-    toast(instruction ? 'Cambio hecho' : 'Nota organizada', 'Deshacer', async () => { const n = byId(id); if (n.text === r.text) { await save(n, { text: sent, sug: null }); refreshEd(id); render(); } });
+    await save(now, patch);
+    toast(instruction ? 'Cambio hecho' : 'Nota organizada', 'Deshacer', async () => { const n = byId(id); if (n.text === r.text) { await save(n, { text: sent }); refreshEd(id); render(); } });
     refreshEd(id); return true;
   } catch (e) {
     code = e.code || 'fail'; if (!e.code) console.warn(e);
@@ -220,7 +185,7 @@ function capUi() {
   const busy = target && running.has(target);
   $('txt').placeholder = !target ? 'Escribe o dicta' : kv.smart ? 'Añade algo o pide un cambio' : 'Añade algo más';
   $('txt').setAttribute('aria-label', target ? 'Añadir a esta nota' : 'Nueva nota');
-  $('save').textContent = busy ? 'Pensando…' : target ? 'Añadir' : 'Guardar'; $('save').disabled = !!busy;
+  $('save').textContent = busy ? '…' : target ? 'Añadir' : 'Guardar'; $('save').setAttribute('aria-label', busy ? 'La IA está trabajando' : $('save').textContent); $('save').disabled = !!busy;
 }
 const draft = v => { if (target) return; try { v === undefined ? $('txt').value = localStorage.mnDraft || '' : localStorage.mnDraft = v; } catch {} };
 function grow() { const t = $('txt'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }
@@ -237,17 +202,14 @@ async function addTo(id, voice) {
   const files = await takeFiles(); if (!files) return;
   const put = t => { own.text = t; if (cx === own) { $('txt').value = t; grow(); } }; put('');
   const had = byId(id); if (files.length) await save(had, { files: [...(had.files || []), ...files] });
-  let ok = true;
-  if (text && kv.smart && had.text.trim()) { ok = await transform(id, text); if (!ok && !own.text && !$('txt').value) put(text); }
+  if (text && kv.smart && had.text.trim()) { const ok = await transform(id, text); if (!ok && !own.text && !$('txt').value) put(text); }
   else if (text) {
     const old = byId(id).text; let now;
     if (editor && target === id) now = editor.insert(text, voice); // onChange ya la guarda
     else { now = old.trimEnd() + (old.trim() ? ' ' : '') + text; await save(had, { text: now, _ai: null }); }
-    if (kv.smart) ok = await transform(id, '');
+    if (kv.smart) await transform(id, '');
     else toast('Añadido', 'Deshacer', async () => { if (byId(id).text === now) await save(had, { text: old }); refreshEd(id); render(); });
   } else toast('Adjunto añadido');
-  const it = byId(id);
-  if (ok && kv.ai && it.text.trim() && !it.folder && !it.sug) { const t = it.text, s = await suggest(t, id), n = byId(id); if (n.due) Object.assign(s, { kind: 'tarea', due: n.due, time: n.time, rep: n.rep }); if (n.text === t && !n.folder && !n.sug && (s.folderName || s.kind !== n.kind || s.due !== (n.due || null))) { const w = await save(n, { sug: s }); if (kv.direct) await applySug(w); } }
   refreshEd(id);
 }
 async function capture(voice) {
@@ -258,20 +220,12 @@ async function capture(voice) {
   const inFolder = view.startsWith('f:') ? view.slice(2) : null;
   const kind = view === 'tareas' ? 'tarea' : view === 'ideas' ? 'idea' : 'nota';
   $('q').value = '';
-  let it = await save({ id: uid(), t: 'item', kind, text, folder: inFolder, due: null, time: null, rep: null, done: null, pin: false, files, sug: null, created: Date.now() });
+  const when = kind === 'tarea' ? parseWhen(text) : { due: null, time: null, rep: null };
+  const it = await save({ id: uid(), t: 'item', kind, text, folder: inFolder, ...when, done: null, pin: false, files, created: Date.now() });
   if (view === 'papelera') view = 'todas';
   render(); document.querySelector('main').scrollTop = 0;
-  if (kv.smart && text) return void transform(it.id, '', inFolder);
-  if (kv.ai && text) {
-    const s = await suggest(text, it.id, inFolder), now = byId(it.id);
-    if (!now || now.text !== text || now.trash) return; // la persona ya la ha cambiado
-    // si no aporta nada, no se pregunta
-    if (s.kind === now.kind && !s.due && (!s.folderName || s.folder === now.folder)) return toast('Guardada');
-    if (kv.direct) {
-      it = await applySug(now, s); render();
-      toast(`Guardada: ${sugText({ ...s, folder: it.folder }).replace(/<[^>]+>/g, '').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(n))}`, 'Cambiar', () => edit(it.id));
-    } else { await save(now, { sug: s }); render(); }
-  } else toast('Guardada');
+  if (kv.smart && text) return void transform(it.id, '');
+  toast(it.due ? `Guardada: ${whenLabel(it)}` : 'Guardada');
 }
 $('cap').onsubmit = e => { e.preventDefault(); if (gem) { gem.save = true; if (recorder) recorder.stop(); return; } stopMic(); capture(); };
 $('txt').oninput = () => { grow(); draft($('txt').value); };
@@ -287,15 +241,18 @@ async function shrink(file) {
 async function addImages(fs) { const own = cx; for (const f of fs) try { const blob = await shrink(f); own.atts.push({ blob, type: blob.type, url: URL.createObjectURL(blob) }); } catch { toast('No puedo abrir esa imagen.'); } renderAtts(); }
 $('pic').onclick = () => $('file').click();
 $('file').onchange = async e => { await addImages([...e.target.files]); e.target.value = ''; };
-$('ai').onchange = e => setKv('ai', e.target.checked);
-$('smart').onchange = e => { if (e.target.checked && !aiReady()) { e.target.checked = false; return settings('ia'); } setKv('smart', e.target.checked); capUi(); if (e.target.checked) toast('La IA dará forma a lo que dictes o escribas.'); };
+$('smart').onchange = e => { if (e.target.checked && !aiReady()) { e.target.checked = false; return settings('ia'); } setKv('smart', e.target.checked); capUi(); toast(e.target.checked ? 'IA encendida: dará forma a lo que dictes o escribas.' : 'IA apagada: se guarda tal cual.'); };
 
 // ---------- Dictado ----------
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let sr = null, micOn = false, heard = false, before = '';
 const live = t => { $('live').hidden = !t; $('live').textContent = t || ''; };
 const local = async () => { try { return await SR.available({ langs: [kv.lang], processLocally: true }); } catch { return 'unavailable'; } };
-function micUi() { const on = micOn || (gem && recorder), busy = gem && !recorder; $('mic').disabled = !!busy; $('mic').className = on ? 'mic on' : 'mic'; $('mic').innerHTML = busy ? svg('mic') + 'Espera…' : on ? svg('stop') + 'Parar' : svg('mic') + 'Dictar'; $('lang').textContent = kv.lang === 'es-ES' ? 'ES' : 'EN'; $('lang').title = 'Idioma del dictado'; ed.classList.toggle('hear', !!(on || busy)); }
+function micUi() {
+  const on = micOn || (gem && recorder), busy = gem && !recorder, m = $('mic'), name = busy ? 'Transcribiendo' : on ? 'Parar' : 'Dictar';
+  m.disabled = !!busy; m.className = on ? 'mic on' : 'mic'; m.innerHTML = svg(on ? 'stop' : 'mic'); m.title = name; m.setAttribute('aria-label', name);
+  $('lang').textContent = kv.lang === 'es-ES' ? 'ES' : 'EN'; $('lang').title = 'Idioma del dictado'; ed.classList.toggle('hear', !!(on || busy));
+}
 function stopMic() { micOn = false; try { sr?.abort(); } catch {} sr = null; micUi(); live(''); }
 async function dictate() {
   if (micOn) { micOn = false; try { sr?.stop(); } catch {} return; }
@@ -336,6 +293,7 @@ function listen(onDevice) {
   try { r.start(); } catch { stopMic(); toast('No he podido empezar a dictar.'); }
 }
 $('mic').onclick = dictate; CAP.addEventListener('pointerdown', e => { if (e.target.closest('#mic,#lang')) e.preventDefault(); }); // no quitar el cursor de la nota
+$('mic').onmousedown = e => e.preventDefault(); // no cierra el teclado ni mueve el cursor
 $('lang').onclick = () => { if (micOn || gem) return; setKv('lang', kv.lang === 'es-ES' ? 'en-US' : 'es-ES'); micUi(); toast(kv.lang === 'es-ES' ? 'Dictado en español' : 'Dictation in English'); };
 
 // Graba. Con dict = true, al parar se transcribe con Gemini; si algo falla, el audio se queda en la nota.
@@ -394,7 +352,7 @@ async function finishDictation(own, blob) {
 async function rescue() {
   const go = async lock => {
     if (!lock) return; const blob = await getFile('dictado'); if (!blob) return;
-    const f = uid(); await putFile(f, blob); await save({ id: uid(), t: 'item', kind: 'nota', text: '', folder: null, due: null, time: null, rep: null, done: null, pin: false, files: [{ id: f, type: blob.type }], sug: null, created: Date.now() });
+    const f = uid(); await putFile(f, blob); await save({ id: uid(), t: 'item', kind: 'nota', text: '', folder: null, due: null, time: null, rep: null, done: null, pin: false, files: [{ id: f, type: blob.type }], created: Date.now() });
     await dropFile('dictado'); render(); toast('He recuperado una grabación que se quedó a medias.');
   };
   try { navigator.locks ? await navigator.locks.request('mynotes-rec', { ifAvailable: true }, go) : await go(true); } catch (e) { console.warn(e); }
@@ -414,8 +372,8 @@ function speak(text, btn) {
 }
 
 // ---------- Acciones de la lista ----------
-const trash = async it => { await save(it, { trash: Date.now(), sug: null }); render(); toast('En la papelera', 'Deshacer', async () => { await save(it, { trash: null }); render(); }); };
-async function kill(it) { for (const f of it.files || []) await dropFile(f.id); await save(it, { dead: true, text: '', sug: null }); }
+const trash = async it => { await save(it, { trash: Date.now() }); render(); toast('En la papelera', 'Deshacer', async () => { await save(it, { trash: null }); render(); }); };
+async function kill(it) { for (const f of it.files || []) await dropFile(f.id); await save(it, { dead: true, text: '' }); }
 async function toggleDone(it) {
   if (it.rep && it.due && !it.done) {
     const old = it.due, due = nextDue(it.due, it.rep); await save(it, { due, nag: null }); render();
@@ -430,16 +388,14 @@ $('list').onclick = async e => {
   const it = byId(a.dataset.id);
   if (d.dataset.do === 'open') edit(it.id);
   if (d.dataset.do === 'done') toggleDone(it);
-  if (d.dataset.do === 'yes') { await applySug(it); render(); toast('Clasificada', 'Deshacer', async () => { await save(it, { kind: it.kind, folder: it.folder, due: it.due, time: it.time, rep: it.rep, sug: it.sug }); render(); }); }
   if (d.dataset.do === 'ai') transform(it.id);
   if (d.dataset.do === 'noai') { await write({ ...it, _ai: null }); render(); }
-  if (d.dataset.do === 'no') { await save(it, { sug: null }); render(); }
 };
 // Segundo toque para confirmar lo que no se puede deshacer
 function sure(btn, fn, q = 'Pulsa otra vez para borrar') { if (btn.dataset.sure) return fn(); const t = btn.textContent; btn.dataset.sure = 1; btn.textContent = q; setTimeout(() => { delete btn.dataset.sure; btn.textContent = t; }, 4000); }
 const nav = on => document.body.classList.toggle('nav', on);
 $('menu').innerHTML = svg('menu'); $('menu').onclick = () => nav(true); $('shade').onclick = () => nav(false);
-$('find').firstElementChild.innerHTML = svg('find'); $('rec').innerHTML = svg('wave'); $('pic').innerHTML = svg('pic');
+$('find').firstElementChild.innerHTML = svg('find'); $('rec').innerHTML = svg('wave'); $('pic').innerHTML = svg('pic'); $('smart').nextElementSibling.innerHTML = svg('wand');
 $('q').oninput = () => { shown = 100; render(); };
 $('side').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
@@ -464,15 +420,14 @@ function edit(id) {
     ed.innerHTML = `<div class="top"><button class="ic" data-x aria-label="Cerrar">${svg('x')}</button><span class="sp"></span><button class="btn" data-say>${svg('say')}Leer</button><button class="ic" data-pin aria-label="Fijar arriba" aria-pressed="${!!it.pin}">${svg('pin')}</button><button class="ic" data-del aria-label="Borrar">${svg('bin')}</button></div>
     <div class="in"><div id="blk"></div>
     ${it.raw && it.raw !== it.text ? `<details><summary>Ver el texto original</summary><p>${esc(it.raw)}</p><button class="btn" data-raw>Volver al original</button></details>` : ''}
-    ${it.sug ? `<div class="sug"><span>${sugText(it.sug)}</span><button class="yes" data-yes>Aceptar</button><button data-no>No</button></div>` : ''}
     <div class="pics">${(it.files || []).map(f => `<div>${f.type.startsWith('image/') ? `<img data-file="${esc(f.id)}" alt="Foto adjunta">` : `<audio controls data-file="${esc(f.id)}"></audio>${PREVIEW || it.trash ? '' : `<button class="btn" data-tr="${esc(f.id)}">Transcribir</button>`}`}<button class="ic" data-rm="${esc(f.id)}" aria-label="Quitar adjunto">${svg('x')}</button></div>`).join('')}</div>
     <div class="seg">${[['nota', 'Nota'], ['idea', 'Idea'], ['tarea', 'Tarea']].map(([k, n]) => `<button data-k="${k}" aria-pressed="${it.kind === k}">${n}</button>`).join('')}</div>
     <div class="fld"><label>Carpeta<select id="ef"><option value="">Sin carpeta</option>${folders().map(f => `<option value="${esc(f.id)}" ${f.id === it.folder ? 'selected' : ''}>${esc(f.name)}</option>`).join('')}<option value="+">Nueva carpeta…</option></select></label><label id="enl" hidden>Nombre de la carpeta<input id="en" maxlength="60"></label></div>
     ${it.kind === 'tarea' ? `<div class="fld"><label>Día<input type="date" id="edd" value="${esc(it.due || '')}"></label><label>Hora<input type="time" id="edt" value="${esc(it.time || '')}"></label><label>Repetir<select id="edr">${[['', 'No'], ['d', 'Cada día'], ['w', 'Cada semana'], ['m', 'Cada mes']].map(([v, n]) => `<option value="${v}" ${v === (it.rep || '') ? 'selected' : ''}>${n}</option>`).join('')}</select></label></div>` : ''}
-    <div class="acts"><button class="btn" data-off hidden>Desmarcar todo</button>${it.kind === 'tarea' && it.due ? `<a class="btn" id="gcal" target="_blank" rel="noopener noreferrer" href="${esc(googleUrl(cal()))}">Añadir a Google Calendar</a><button class="btn" data-ics>Otro calendario</button>` : ''}${it.sug ? '' : '<button class="btn" data-sug>Clasificar por mí</button>'}${it.trash ? '<button class="btn pri" data-back>Restaurar</button>' : ''}</div></div>
+    <div class="acts"><button class="btn" data-off hidden>Desmarcar todo</button>${it.kind === 'tarea' && it.due ? `<a class="btn" id="gcal" target="_blank" rel="noopener noreferrer" href="${esc(googleUrl(cal()))}">Añadir a Google Calendar</a><button class="btn" data-ics>Otro calendario</button>` : ''}${it.trash ? '<button class="btn pri" data-back>Restaurar</button>' : ''}</div></div>
     <div id="tools"><div class="tb" hidden>${[['row', 'Añadir fila'], ['col', 'Añadir columna'], ['norow', 'Quitar fila'], ['nocol', 'Quitar columna']].map(([k, n]) => `<button type="button" class="btn" data-t="${k}">${n}</button>`).join('')}</div>${it.trash ? '' : `<button type="button" class="ic" data-mic aria-label="Dictar donde está el cursor" title="Dictar aquí">${svg('mic')}</button>`}${[['h', 'Título'], ['ul', 'Lista'], ['ol', 'Lista numerada'], ['check', 'Casillas'], ['table', 'Tabla']].map(([k, n]) => `<button type="button" class="ic" data-to="${k}" aria-label="${n}" title="${n}">${svg(k === 'check' ? 'tarea' : k)}</button>`).join('')}<button type="button" class="ic" data-undo aria-label="Deshacer" title="Deshacer">${svg('undo')}</button></div>`;
     if (it.trash) document.body.append(CAP); else ed.append(CAP); useFor(it.trash ? '' : id); if (typing) $('txt').focus();
-    hydrate(ed); if (T.className) ed.append(T);
+    hydrate(ed); if (T.className) { ed.append(T); placeT(); }
     // el editor se conserva entre redibujados: así no se pierden el cursor ni el historial de deshacer
     if (editor) { $('blk').replaceWith(editor.root); editor.bind($('tools')); if (editor.md() !== it.text) editor.set(it.text); if (writing) editor.focus(); }
     else editor = mount($('blk'), $('tools'), it.text, t => { it = { ...it, text: t }; upd({ text: t, _ai: null }); const g = $('gcal'); if (g) g.href = googleUrl(cal()); });
@@ -497,8 +452,6 @@ function edit(id) {
     if ('del' in D) { if (it.trash) return sure(b, async () => { await kill(it); ed.close(); }, '¿Borrar?'); ed.close(); trash(it); }
     if (D.k) { await upd({ kind: D.k, ...(D.k === 'tarea' ? {} : { due: null, time: null, rep: null, done: null }) }); draw(); }
     if (D.rm) sure(b, async () => { await upd({ files: it.files.filter(f => f.id !== D.rm), gone: [...(it.gone || []), D.rm] }); await dropFile(D.rm); draw(); }, '¿Quitar?');
-    if ('yes' in D) { it = await applySug(it); draw(); } if ('no' in D) { await upd({ sug: null }); draw(); }
-    if ('sug' in D) { const s = await suggest(it.text, it.id); if (s.kind === it.kind && s.due === it.due && (!s.folderName || s.folder === it.folder)) return toast('No tengo una propuesta mejor.'); await upd({ sug: s }); draw(); }
     if ('raw' in D) { await upd({ text: it.raw }); draw(); }
     if ('back' in D) { await upd({ trash: null }); draw(); } if ('ics' in D) download('tarea.ics', new Blob([ics(cal())], { type: 'text/calendar' }));
   };
@@ -529,14 +482,11 @@ function folderDialog(f) {
 }
 set.onclose = () => { (ed.open ? ed : document.body).append(T); capUi(); render(); };
 async function settings(go) {
-  const loc = SR ? await local() : 'unavailable'; await checkNano();
+  const loc = SR ? await local() : 'unavailable';
   const sw = (k, t) => `<label class="sw">${t}<input type="checkbox" data-kv="${k}" ${kv[k] ? 'checked' : ''}><i></i></label>`;
   const S = kv.sync;
   set.innerHTML = top('Ajustes') + `<div class="in">
-  <section><h3>Clasificación</h3>${sw('ai', 'Proponer tipo, fecha y carpeta')}${sw('direct', 'Aplicarla sin preguntar')}
-  ${nano.state === 'available' ? sw('nano', 'Usar la IA integrada de Chrome') : nano.state !== 'unavailable' ? '<button class="btn" id="getn">Descargar la IA de Chrome</button>' : ''}
-  <p>Todo se calcula en este dispositivo y aprende de cómo ordenas tus notas.</p></section>
-  <section id="sia"><h3>IA que transforma tus notas</h3>${PREVIEW ? '<p>En esta vista previa responde Claude con tu cuenta. En la app instalada se usa Groq, que es gratis.</p>' : kv.groq ? '<p>Conectada a Groq. Solo se le envía la nota cuando activas «Con IA» o pides un cambio, junto con los nombres de tus carpetas.</p><div class="acts"><button class="btn" id="goff">Quitar la clave</button></div>' : `<p>Usa Groq, gratis y sin tarjeta. Solo recibe las notas que tú le mandes, con los nombres de tus carpetas.</p>
+  <section id="sia"><h3>IA que transforma tus notas</h3>${PREVIEW ? '<p>En esta vista previa responde Claude con tu cuenta. En la app instalada se usa Groq, que es gratis.</p>' : kv.groq ? '<p>Conectada a Groq. Solo se le envía la nota cuando tienes la varita encendida.</p><div class="acts"><button class="btn" id="goff">Quitar la clave</button></div>' : `<p>Usa Groq, gratis y sin tarjeta. Solo recibe las notas que hagas con la varita encendida.</p>
   <ol><li><a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Crea una clave en Groq</a> y cópiala.</li><li>Activa <a href="https://console.groq.com/settings/data-controls" target="_blank" rel="noopener noreferrer">Zero Data Retention</a> para que no guarde nada.</li><li>Pega la clave aquí.</li></ol>
   <form id="gf" class="in flat"><label class="lab">Clave de Groq<input id="gk" type="password" required autocomplete="off" placeholder="gsk_…"></label><button class="btn pri">Conectar la IA</button><p class="err" id="ge"></p></form>`}</section>
   <section id="svoz"><h3>Voz</h3>${PREVIEW ? '' : kv.gemini ? `<p>Dictas con Gemini Transcribe. Si se agota el cupo gratuito, durante una hora dicta Chrome.</p>
@@ -552,14 +502,13 @@ async function settings(go) {
   set.onclick = e => { if (e.target === set || e.target.closest('[data-x]')) set.close(); };
   set.querySelectorAll('[data-kv]').forEach(c => c.onchange = async () => {
     if (c.dataset.kv === 'notify' && c.checked && await Notification.requestPermission() !== 'granted') { c.checked = false; return toast('El navegador no permite avisos de esta app.'); }
-    setKv(c.dataset.kv, c.checked); $('ai').checked = !!kv.ai;
+    setKv(c.dataset.kv, c.checked);
   });
   if ($('getv')) $('getv').onclick = async e => { const b = e.target; b.disabled = true; b.textContent = 'Descargando…'; let ok = false; try { ok = await SR.install({ langs: [kv.lang], processLocally: true }); } catch {} toast(ok ? 'Dictado privado listo' : 'No se ha podido descargar.'); if (set.open) { set.close(); settings(); } };
-  if ($('getn')) $('getn').onclick = async e => { const b = e.target; b.disabled = true; b.textContent = 'Descargando…'; try { nano.session = await LanguageModel.create({ ...nanoOpt, monitor: m => m.addEventListener('downloadprogress', p => b.textContent = `Descargando ${Math.round(p.loaded * 100)} %`) }); setKv('nano', true); toast('IA de Chrome lista'); } catch { toast('No se ha podido descargar.'); } if (set.open) { set.close(); settings(); } };
   if ($('sf')) $('sf').onsubmit = async e => { e.preventDefault(); const b = e.submitter; b.disabled = true; b.textContent = 'Conectando…'; $('se').textContent = ''; try { const c = await connect({ repo: $('sr').value.trim(), token: $('stk').value.trim(), pass: $('sp').value }); await setKv('sync', c); set.close(); await sync(); toast(syncMsg); } catch (x) { $('se').textContent = x.status || !(x instanceof TypeError) ? x.message : 'No hay conexión con GitHub.'; b.disabled = false; b.textContent = 'Conectar'; } };
   if ($('snow')) $('snow').onclick = async () => { set.close(); await sync(); toast(syncMsg); };
   if ($('soff')) $('soff').onclick = e => sure(e.target, async () => { await setKv('sync', null); for (const r of [...mem.values()]) await write({ ...r, _sha: undefined, _dirty: true }); set.close(); }, 'Pulsa otra vez para desconectar');
-  if ($('gf')) $('gf').onsubmit = async e => { e.preventDefault(); const b = e.submitter, k = $('gk').value.trim(); b.disabled = true; $('ge').textContent = ''; try { await checkKey(k); await setKv('groq', k); await setKv('smart', true); $('smart').checked = true; set.close(); toast('IA conectada. «Con IA» está activado.'); resumeAi(); } catch (x) { $('ge').textContent = x.code === 'auth' ? 'Groq no acepta esa clave.' : 'No he podido conectar con Groq.'; b.disabled = false; } };
+  if ($('gf')) $('gf').onsubmit = async e => { e.preventDefault(); const b = e.submitter, k = $('gk').value.trim(); b.disabled = true; $('ge').textContent = ''; try { await checkKey(k); await setKv('groq', k); await setKv('smart', true); $('smart').checked = true; set.close(); toast('IA conectada. La varita está encendida.'); resumeAi(); } catch (x) { $('ge').textContent = x.code === 'auth' ? 'Groq no acepta esa clave.' : 'No he podido conectar con Groq.'; b.disabled = false; } };
   if ($('vf')) $('vf').onsubmit = async e => { e.preventDefault(); const b = e.submitter, k = $('vk').value.trim(); b.disabled = true; $('ve').textContent = ''; try { await checkGemini(k); await setKv('gemini', k); setKv('gemBlock', 0); set.close(); toast('Gemini conectado. Ya puedes dictar con él.'); } catch (x) { $('ve').textContent = x.code === 'auth' ? 'Google no acepta esa clave.' : 'No he podido conectar con Gemini.'; b.disabled = false; } };
   if ($('voc')) $('voc').onchange = e => setKv('vocab', e.target.value);
   if ($('voff')) $('voff').onclick = async () => { await setKv('gemini', null); set.close(); toast('Clave borrada de este dispositivo.'); };
@@ -576,7 +525,7 @@ async function settings(go) {
 }
 async function importFile(f) {
   const text = await f.text();
-  if (!/\.json$/i.test(f.name)) { if (!text.trim()) return 0; await save({ id: uid(), t: 'item', kind: 'nota', text: text.trim(), folder: null, due: null, time: null, rep: null, done: null, pin: false, files: [], sug: null, created: f.lastModified || Date.now() }); return 1; }
+  if (!/\.json$/i.test(f.name)) { if (!text.trim()) return 0; await save({ id: uid(), t: 'item', kind: 'nota', text: text.trim(), folder: null, due: null, time: null, rep: null, done: null, pin: false, files: [], created: f.lastModified || Date.now() }); return 1; }
   const j = JSON.parse(text); if (j.app !== 'mynotes' || !Array.isArray(j.recs)) throw Error('formato'); let n = 0;
   for (const [id, x] of Object.entries(j.files || {})) await putFile(id, new Blob([unb64(x.data)], { type: /^(image|audio)\//.test(x.type) ? x.type : 'application/octet-stream' }));
   for (const r of j.recs) {
@@ -591,7 +540,7 @@ async function importFile(f) {
 let syncState = '', syncMsg = '', syncing = null, st1;
 const store = {
   all: () => [...mem.values()], get: id => mem.get(id), put: write,
-  putCopy: r => write({ ...r, id: uid(), text: r.text + '\n\n(Versión de otro dispositivo)', files: [], dead: undefined, trash: null, sug: null, updated: Date.now(), _dirty: true }),
+  putCopy: r => write({ ...r, id: uid(), text: r.text + '\n\n(Versión de otro dispositivo)', files: [], dead: undefined, trash: null, updated: Date.now(), _dirty: true }),
   hasFile: async id => !!(await getFile(id)), getFile: async id => { const b = await getFile(id); return b && { type: b.type, bytes: new Uint8Array(await b.arrayBuffer()) }; },
   putFile: (id, f) => putFile(id, new Blob([f.bytes], { type: f.type })),
   isDeadFile: id => [...mem.values()].some(r => r.gone?.includes(id) || (r.dead && (r.files || []).some(f => f.id === id))),
@@ -617,7 +566,7 @@ if (chan) chan.onmessage = e => { mem.set(e.data.id, e.data); if (!ed.open) rend
 const title = i => { const s = summary(i.text); return s.head || s.rest.split('\n')[0]; };
 async function nag() {
   const t = today(), hm = new Date().toTimeString().slice(0, 5);
-  for (const i of items()) if (i.kind === 'tarea' && !i.done && !i.sug && i.time && i.due === t && i.time <= hm && kv['nag:' + i.id] !== i.due + i.time) {
+  for (const i of items()) if (i.kind === 'tarea' && !i.done && i.time && i.due === t && i.time <= hm && kv['nag:' + i.id] !== i.due + i.time) {
     setKv('nag:' + i.id, i.due + i.time);
     if (kv.notify && Notification.permission === 'granted') { const reg = await navigator.serviceWorker?.getRegistration(); const o = { body: i.time, tag: i.id, icon: 'icon-192.png' }; try { reg ? await reg.showNotification(title(i).slice(0, 80), o) : new Notification(title(i).slice(0, 80), o); } catch {} }
     toast(`${i.time}: ${title(i).slice(0, 60)}`, 'Ver', () => edit(i.id));
@@ -626,14 +575,14 @@ async function nag() {
 
 // ---------- Arranque ----------
 await openDb();
-for (const [k, v] of Object.entries({ ai: true, direct: false, quick: true, lang: 'es-ES' })) if (kv[k] === undefined) kv[k] = v;
-$('ai').checked = kv.ai; $('smart').checked = !!kv.smart && aiReady(); micUi(); draft();
+for (const [k, v] of Object.entries({ quick: true, lang: 'es-ES' })) if (kv[k] === undefined) kv[k] = v;
+$('smart').checked = !!kv.smart && aiReady(); micUi(); draft();
 for (const r of recs()) if (r.trash && Date.now() - r.trash > 30 * 864e5) await kill(r);
 const q = new URLSearchParams(location.search);
 if (VIEWS[q.get('v')]) view = q.get('v');
 const shared = [q.get('title'), q.get('text'), q.get('url')].filter(Boolean); // compartido desde otra app
 if (shared.length) { $('txt').value = [$('txt').value, ...new Set(shared)].filter(Boolean).join('\n'); draft($('txt').value); }
 if (location.search && !PREVIEW) history.replaceState(null, '', location.pathname);
-render(); grow(); setInterval(nag, 20000); nag(); checkNano(); sync(); resumeAi(); await rescue();
+render(); grow(); setInterval(nag, 20000); nag(); sync(); resumeAi(); await rescue();
 if (q.get('a') === 'dictar') dictate();
 if (!PREVIEW) { navigator.storage?.persist?.().catch(() => {}); const had = navigator.serviceWorker?.controller; navigator.serviceWorker?.addEventListener('controllerchange', () => had && toast('Hay una versión nueva', 'Actualizar', () => location.reload())); navigator.serviceWorker?.register('sw.js').catch(e => console.warn(e)); }

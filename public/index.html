@@ -29,13 +29,11 @@
   <p id="live" role="status" hidden></p>
   <div class="bar">
     <button type="button" id="mic" class="mic"></button>
+    <label class="ic wand" title="Con IA"><input type="checkbox" id="smart" aria-label="Con IA"><span></span></label>
     <button type="button" id="lang" aria-label="Idioma del dictado"></button>
-    <button type="button" id="rec" class="ic" aria-label="Grabar nota de voz"></button>
-    <button type="button" id="pic" class="ic" aria-label="Añadir foto"></button>
+    <button type="button" id="rec" class="ic" aria-label="Grabar nota de voz" title="Nota de voz"></button>
+    <button type="button" id="pic" class="ic" aria-label="Añadir foto" title="Foto"></button>
     <input type="file" id="file" accept="image/*" multiple hidden>
-    <span class="br"></span>
-    <label class="chip"><input type="checkbox" id="smart"><span>Con IA</span></label>
-    <label class="chip"><input type="checkbox" id="ai"><span>Clasificar</span></label>
     <button id="save" class="go">Guardar</button>
   </div>
 </form>

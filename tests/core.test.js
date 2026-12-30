@@ -1,5 +1,5 @@
 import test from 'node:test'; import a from 'node:assert/strict';
-import { parseWhen, kindOf, classify, nextDue, googleUrl, ics, merge, langOf } from '../public/core.js';
+import { parseWhen, nextDue, googleUrl, ics, merge, langOf } from '../public/core.js';
 const now = new Date(2026, 11, 28, 18, 0); // lunes
 const w = (t, due, time = null, rep = null) => a.deepEqual(parseWhen(t, now), { due, time, rep }, t);
 test('fechas', () => {
@@ -15,18 +15,6 @@ test('fechas', () => {
   w('el lunes', '2027-01-04'); w('el 3', '2027-01-03'); w('subió el 3 % este año', null);
   w('you may go', null); w('compra 2 leches', null); w('a las 6 menos cuarto', '2026-12-29', '17:45');
   w('at 12:15 pm', '2026-12-29', '12:15'); w('la semana que viene', '2027-01-04');
-});
-test('tipo', () => {
-  for (const [t, k] of [['Comprar leche', 'tarea'], ['Idea: una app para perros', 'idea'], ['y si hacemos un podcast', 'idea'], ['El wifi del hotel es 1234', 'nota'], ['Taller de cerámica en Gràcia', 'nota'], ['tengo que llamar a Ana', 'tarea'], ['buy milk', 'tarea'], ['Reunión con Marta el jueves a las 10', 'tarea'], ['Ayer hablé con Luis', 'nota'], ['¿Llamar a Pepe?', 'tarea'], ['What if we moved?', 'idea']]) a.equal(kindOf(t), k, t);
-});
-test('carpetas: nuevas, existentes, por contenido y nombradas', () => {
-  a.equal(classify('Comprar leche y pan', [], [], now).folderName, 'Compras');
-  const F = [{ id: 'c', name: 'Compra semanal' }, { id: 'p', name: 'Perro' }];
-  a.equal(classify('Comprar leche y pan', F, [], now).folder, 'c');
-  a.equal(classify('Toby necesita vacuna', F, [{ folder: 'p', text: 'Pienso para Toby' }, { folder: 'p', text: 'Toby cojea' }], now).folder, 'p');
-  a.equal(classify('mirar esto en la carpeta perro', F, [], now).folder, 'p');
-  a.equal(classify('esto va en la carpeta motos', F, [], now).folderName, 'Motos');
-  a.equal(classify('asdf qwer', F, [], now).folderName, null);
 });
 test('repetición', () => { a.equal(nextDue('2027-01-31', 'm', '2027-01-31'), '2027-02-28'); a.equal(nextDue('2026-12-01', 'w', '2026-12-28'), '2026-12-29'); });
 test('calendario', () => {

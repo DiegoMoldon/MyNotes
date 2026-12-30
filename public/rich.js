@@ -56,7 +56,7 @@ export function serialize(blocks) {
 export const cellBox = c => { const m = c.match(/^\[( |x|X)\]\s?(.*)$/s); return m && { on: m[1] !== ' ', x: m[2] }; };
 const cellText = c => cellBox(c)?.x ?? c;
 
-// Texto sin marcas: para leer en voz alta, clasificar y mandar al calendario.
+// Texto sin marcas: para leer en voz alta, buscar fechas y mandar al calendario.
 export const plain = md => parse(md).map(b => b.x !== undefined ? b.x : b.items ? b.items.map(i => i.x).join('\n')
   : b.rows.slice(1).map(r => r.map((c, i) => i && b.rows[0][i] ? `${b.rows[0][i]}: ${cellText(c)}` : cellText(c)).join('. ')).join('\n')).join('\n');
 
