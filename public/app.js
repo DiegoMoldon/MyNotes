@@ -13,7 +13,7 @@ const P = {
   menu: 'M4 7h16M4 12h16M4 17h16', find: 'M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12M15.5 15.5 20 20', mic: 'M12 3a3 3 0 0 0-3 3v5a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21',
   stop: 'M7 7h10v10H7z', wave: 'M4 10v4M8 6v12M12 9v6M16 4v16M20 10v4', pic: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9h.01', nota: 'M6 4h12v16H6zM9 9h6M9 13h6',
   idea: 'M9 17h6M10 20.5h4M12 3a6 6 0 0 0-3.5 10.9c.4.3.5.7.5 1.1h6c0-.4.1-.8.5-1.1A6 6 0 0 0 12 3', check: 'm5 12 5 5 9-10', tarea: 'M4.5 4.5h15v15h-15zM8.5 12l2.5 2.5 4.5-5', all: 'M5 5h14M5 10h14M5 15h14M5 20h8', inbox: 'M4 13l3-8h10l3 8v6H4zM4 13h5l1 2.5h4L15 13h5',
-  dir: 'M3.5 6h6l2 2.5h9V19h-17z', bin: 'M5 7h14M10 4h4M7 7l1 13h8l1-13', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5', plus: 'M12 5v14M5 12h14', x: 'M6 6l12 12M18 6 6 18', pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7', say: 'M4 10v4h3l5 4V6L7 10zM15.5 9.5a4 4 0 0 1 0 5M18 7a8 8 0 0 1 0 10', wand: 'M4 20 14.5 9.5M12.5 7.5l4 4M17 2.5v4M15 4.5h4M7 4v3M5.5 5.5h3M20 13v3M18.5 14.5h3', undo: 'M9 7 5 11l4 4M5 11h9a5 5 0 0 1 0 10h-2', h: 'M7 5v14M17 5v14M7 12h10', ul: 'M9 7h11M9 12h11M9 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01', ol: 'M10 7h10M10 12h10M10 17h10M4 6l1.5-1v5M4 14h2.5L4 18h2.5', table: 'M4 5h16v14H4zM4 10h16M12 5v14', edit: 'M5 19l1-4L16 5l3 3L9 18z',
+  dir: 'M3.5 6h6l2 2.5h9V19h-17z', bin: 'M5 7h14M10 4h4M7 7l1 13h8l1-13', gear: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.5v5M9 14.5v5', plus: 'M12 5v14M5 12h14', x: 'M6 6l12 12M18 6 6 18', pin: 'M9 4h6l-1 6 3 3H7l3-3zM12 13v7', say: 'M4 10v4h3l5 4V6L7 10zM15.5 9.5a4 4 0 0 1 0 5M18 7a8 8 0 0 1 0 10', wand: 'M4 20 14.5 9.5M12.5 7.5l4 4M17 2.5v4M15 4.5h4M7 4v3M5.5 5.5h3M20 13v3M18.5 14.5h3', go: 'M4 12h15M13 6l6 6-6 6', dots: 'M6 12h.01M12 12h.01M18 12h.01', undo: 'M9 7 5 11l4 4M5 11h9a5 5 0 0 1 0 10h-2', h: 'M7 5v14M17 5v14M7 12h10', ul: 'M9 7h11M9 12h11M9 17h11M4.5 7h.01M4.5 12h.01M4.5 17h.01', ol: 'M10 7h10M10 12h10M10 17h10M4 6l1.5-1v5M4 14h2.5L4 18h2.5', table: 'M4 5h16v14H4zM4 10h16M12 5v14', edit: 'M5 19l1-4L16 5l3 3L9 18z',
 };
 const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${P[k]}"/></svg>`;
 
@@ -185,7 +185,8 @@ function capUi() {
   const busy = target && running.has(target);
   $('txt').placeholder = !target ? 'Escribe o dicta' : kv.smart ? 'Añade algo o pide un cambio' : 'Añade algo más';
   $('txt').setAttribute('aria-label', target ? 'Añadir a esta nota' : 'Nueva nota');
-  $('save').textContent = busy ? '…' : target ? 'Añadir' : 'Guardar'; $('save').setAttribute('aria-label', busy ? 'La IA está trabajando' : $('save').textContent); $('save').disabled = !!busy;
+  const name = busy ? 'La IA está trabajando' : target ? 'Añadir' : 'Guardar';
+  $('save').innerHTML = svg(busy ? 'dots' : 'go'); $('save').title = name; $('save').setAttribute('aria-label', name); $('save').disabled = !!busy;
 }
 const draft = v => { if (target) return; try { v === undefined ? $('txt').value = localStorage.mnDraft || '' : localStorage.mnDraft = v; } catch {} };
 function grow() { const t = $('txt'); t.style.height = 'auto'; t.style.height = t.scrollHeight + 2 + 'px'; }
@@ -576,7 +577,7 @@ async function nag() {
 // ---------- Arranque ----------
 await openDb();
 for (const [k, v] of Object.entries({ quick: true, lang: 'es-ES' })) if (kv[k] === undefined) kv[k] = v;
-$('smart').checked = !!kv.smart && aiReady(); micUi(); draft();
+$('smart').checked = !!kv.smart && aiReady(); micUi(); capUi(); draft();
 for (const r of recs()) if (r.trash && Date.now() - r.trash > 30 * 864e5) await kill(r);
 const q = new URLSearchParams(location.search);
 if (VIEWS[q.get('v')]) view = q.get('v');
